@@ -264,18 +264,18 @@ export function StreetView360Overlay({
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
       style={{ touchAction: 'none' }}
-      className={`absolute inset-0 z-40 flex flex-col justify-between overflow-hidden bg-[#061124] text-white select-none ${
+      className={`absolute inset-0 z-40 flex flex-col justify-between overflow-hidden bg-[#09090B] text-white select-none ${
         isDragging ? 'cursor-grabbing' : 'cursor-grab'
       }`}
     >
       {/* Background Stage: Google Street View OR 360° Satellite Orbit Dome */}
       {checkingSv ? (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#061124]">
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#09090B]">
           <Loader2 className="h-8 w-8 animate-spin text-[#60A5FA]" aria-hidden="true" />
           <p className="text-xs font-semibold text-white/85">{t.streetViewLoading}</p>
         </div>
       ) : viewMode === 'streetview' && svMeta?.available && !svImageError ? (
-        <div className="pointer-events-none absolute inset-0 overflow-hidden bg-[#061124]">
+        <div className="pointer-events-none absolute inset-0 overflow-hidden bg-[#09090B]">
           <img
             src={streetViewImgSrc}
             alt={target.title}
@@ -291,15 +291,15 @@ export function StreetView360Overlay({
           />
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-b from-[#061124]/60 via-transparent to-[#061124]/75"
+            className="absolute inset-0 bg-gradient-to-b from-[#09090B]/60 via-transparent to-[#09090B]/75"
           />
         </div>
       ) : (
-        <div className="pointer-events-none absolute inset-0 overflow-hidden bg-[#07152B]">
-          {/* Sky-horizon radial atmosphere */}
+        <div className="pointer-events-none absolute inset-0 overflow-hidden bg-[#09090B]">
+          {/* Subtle neutral horizon vignette */}
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-[radial-gradient(circle_at_50%_45%,rgba(11,87,208,0.18),rgba(6,17,36,0.88)_78%)]"
+            className="absolute inset-0 bg-[radial-gradient(circle_at_50%_45%,rgba(24,24,27,0.12),rgba(9,9,11,0.88)_78%)]"
           />
 
           {/* 3D Tilted Rotatable Aerial Satellite Plane anchored at station coordinate */}
@@ -344,18 +344,18 @@ export function StreetView360Overlay({
               className="absolute -translate-x-1/2 -translate-y-1/2"
               style={{ left: `${orbitTiles.anchorX}px`, top: `${orbitTiles.anchorY}px` }}
             >
-              <span className="block h-14 w-14 animate-ping rounded-full bg-[#34D399]/35" />
-              <span className="absolute left-1/2 top-1/2 block h-7 w-7 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-[#0A7E42]/80 shadow-lg" />
+              <span className="block h-14 w-14 animate-ping rounded-full bg-[#16A34A]/35" />
+              <span className="absolute left-1/2 top-1/2 block h-7 w-7 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-[#16A34A]/85 shadow-lg" />
             </div>
           </div>
 
           {/* Center upright Station Pin over 3D orbital point */}
           <div className="absolute left-1/2 top-[48%] -translate-x-1/2 -translate-y-full">
             <div className="flex flex-col items-center">
-              <div className="max-w-[210px] truncate rounded-lg border border-white/25 bg-[#092C63]/90 px-2.5 py-0.5 text-[11px] font-bold text-white shadow-lg backdrop-blur-md">
+              <div className="max-w-[210px] truncate rounded-lg border border-white/20 bg-[#18181B]/95 px-2.5 py-0.5 text-[11px] font-bold text-white shadow-lg backdrop-blur-md">
                 ★ {target.title}
               </div>
-              <div className="mt-1 flex h-7 w-7 items-center justify-center rounded-full border-2 border-white bg-[#0A7E42] text-xs font-bold text-white shadow-lg">
+              <div className="mt-1 flex h-7 w-7 items-center justify-center rounded-full border-2 border-white bg-[#16A34A] text-xs font-bold text-white shadow-lg">
                 ⛽
               </div>
               <div className="h-2 w-0.5 bg-white shadow" />
@@ -365,7 +365,7 @@ export function StreetView360Overlay({
           {/* Top & bottom subtle vignette so HUD controls are razor-sharp */}
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-b from-[#061124]/60 via-transparent to-[#061124]/75"
+            className="absolute inset-0 bg-gradient-to-b from-[#09090B]/60 via-transparent to-[#09090B]/75"
           />
         </div>
       )}
@@ -377,7 +377,7 @@ export function StreetView360Overlay({
             type="button"
             data-testid="exit-360-btn"
             onClick={onClose}
-            className="dz-focus inline-flex shrink-0 items-center gap-1 rounded-xl border border-white/25 bg-[#0B1B36]/90 px-2.5 py-1.5 text-xs font-bold text-white shadow-md backdrop-blur-md transition-colors hover:bg-[#13294F]"
+            className="dz-focus inline-flex shrink-0 items-center gap-1 rounded-xl border border-white/20 bg-[#18181B]/90 px-2.5 py-1.5 text-xs font-bold text-white shadow-md backdrop-blur-md transition-colors hover:bg-[#27272A]"
           >
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{t.mapExit360Btn}</span>
@@ -387,7 +387,7 @@ export function StreetView360Overlay({
             {/* Compass Azimuth Readout */}
             <div
               data-testid="sv-heading-readout"
-              className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-white/20 bg-[#0B1B36]/85 px-2.5 py-1.5 font-mono-tabular text-xs font-bold text-white backdrop-blur-md"
+              className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-white/20 bg-[#18181B]/90 px-2.5 py-1.5 font-mono-tabular text-xs font-bold text-white backdrop-blur-md"
             >
               <Compass className="h-3.5 w-3.5 text-[#34D399]" aria-hidden="true" />
               <span>
@@ -399,7 +399,7 @@ export function StreetView360Overlay({
               href={external360Url}
               target="_blank"
               rel="noopener noreferrer"
-              className="dz-focus inline-flex shrink-0 items-center gap-1 rounded-xl border border-white/25 bg-[#0B57D0]/90 px-2.5 py-1.5 text-xs font-semibold text-white shadow-md backdrop-blur-md transition-colors hover:bg-[#0B57D0]"
+              className="dz-focus inline-flex shrink-0 items-center gap-1 rounded-xl border border-white/20 bg-[#2563EB] px-2.5 py-1.5 text-xs font-semibold text-white shadow-md transition-colors hover:bg-[#1D4ED8]"
             >
               <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
               <span className="hidden md:inline">{t.streetViewOpenExternal}</span>
@@ -408,7 +408,7 @@ export function StreetView360Overlay({
           </div>
         </div>
 
-        <div className="inline-flex w-fit max-w-full items-center gap-1.5 rounded-lg border border-white/15 bg-[#0B1B36]/75 px-2.5 py-1 text-[11px] backdrop-blur-md">
+        <div className="inline-flex w-fit max-w-full items-center gap-1.5 rounded-lg border border-white/15 bg-[#18181B]/85 px-2.5 py-1 text-[11px] backdrop-blur-md">
           {viewMode === 'streetview' ? (
             <PegmanIcon variant="badge" className="h-3.5 w-3.5 shrink-0" />
           ) : (
@@ -430,7 +430,7 @@ export function StreetView360Overlay({
           {/* Google Maps-style Pegman 360° Radar / FOV Cone */}
           <div
             data-testid="pegman-fov-cone"
-            className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-white/25 bg-[#0B1B36]/85 shadow-lg backdrop-blur-md"
+            className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-white/20 bg-[#18181B]/90 shadow-lg backdrop-blur-md"
             title={`${roundedHeading}° · ${compassDir}`}
           >
             <svg
@@ -451,11 +451,11 @@ export function StreetView360Overlay({
 
           <div className="hidden min-w-0 flex-1 space-y-1 sm:block">
             {viewMode === 'orbit' && !checkingSv && !svMeta?.available && (
-              <div className="max-w-sm truncate rounded-lg border border-white/15 bg-[#0B1B36]/80 px-2.5 py-1 text-[11px] text-white/85 backdrop-blur-md">
+              <div className="max-w-sm truncate rounded-lg border border-white/15 bg-[#18181B]/85 px-2.5 py-1 text-[11px] text-white/85 backdrop-blur-md">
                 {t.streetViewUnavailableHint}
               </div>
             )}
-            <div className="inline-flex w-fit items-center gap-2 rounded-lg border border-white/15 bg-[#0B1B36]/75 px-2.5 py-1 text-[11px] text-white/85 backdrop-blur-md">
+            <div className="inline-flex w-fit items-center gap-2 rounded-lg border border-white/15 bg-[#18181B]/85 px-2.5 py-1 text-[11px] text-white/85 backdrop-blur-md">
               <span>{t.streetViewDragHint}</span>
               <span className="text-white/40">·</span>
               <span className="font-mono-tabular text-white/80">
@@ -472,7 +472,7 @@ export function StreetView360Overlay({
               onClick={() =>
                 setViewMode((prev) => (prev === 'streetview' ? 'orbit' : 'streetview'))
               }
-              className="dz-focus inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-[#0B1B36]/90 px-2.5 py-1.5 text-xs font-semibold text-white backdrop-blur-md hover:bg-[#13294F]"
+              className="dz-focus inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-[#18181B]/90 px-2.5 py-1.5 text-xs font-semibold text-white backdrop-blur-md hover:bg-[#27272A]"
             >
               {viewMode === 'streetview' ? (
                 <>
@@ -493,7 +493,7 @@ export function StreetView360Overlay({
             data-testid="sv-rotate-left"
             onClick={() => handleStepHeading(-45)}
             aria-label={t.rotateLeftAria}
-            className="dz-focus inline-flex items-center gap-1 rounded-xl border border-white/25 bg-[#0B1B36]/90 px-2.5 py-1.5 text-xs font-bold text-white backdrop-blur-md hover:bg-[#13294F]"
+            className="dz-focus inline-flex items-center gap-1 rounded-xl border border-white/20 bg-[#18181B]/90 px-2.5 py-1.5 text-xs font-bold text-white backdrop-blur-md hover:bg-[#27272A]"
           >
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
             <span>-45°</span>
@@ -504,13 +504,13 @@ export function StreetView360Overlay({
             data-testid="sv-rotate-right"
             onClick={() => handleStepHeading(45)}
             aria-label={t.rotateRightAria}
-            className="dz-focus inline-flex items-center gap-1 rounded-xl border border-white/25 bg-[#0B1B36]/90 px-2.5 py-1.5 text-xs font-bold text-white backdrop-blur-md hover:bg-[#13294F]"
+            className="dz-focus inline-flex items-center gap-1 rounded-xl border border-white/20 bg-[#18181B]/90 px-2.5 py-1.5 text-xs font-bold text-white backdrop-blur-md hover:bg-[#27272A]"
           >
             <span>+45°</span>
             <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
 
-          <div className="flex overflow-hidden rounded-xl border border-white/25 bg-[#0B1B36]/90 backdrop-blur-md">
+          <div className="flex overflow-hidden rounded-xl border border-white/20 bg-[#18181B]/90 backdrop-blur-md">
             <button
               type="button"
               onClick={() => {
@@ -521,7 +521,7 @@ export function StreetView360Overlay({
                 }
               }}
               aria-label={t.zoomInAria}
-              className="dz-focus flex h-8 w-8 items-center justify-center text-white hover:bg-[#13294F]"
+              className="dz-focus flex h-8 w-8 items-center justify-center text-white hover:bg-[#27272A]"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -535,7 +535,7 @@ export function StreetView360Overlay({
                 }
               }}
               aria-label={t.zoomOutAria}
-              className="dz-focus flex h-8 w-8 items-center justify-center border-l border-white/20 text-white hover:bg-[#13294F]"
+              className="dz-focus flex h-8 w-8 items-center justify-center border-l border-white/20 text-white hover:bg-[#27272A]"
             >
               <Minus className="h-3.5 w-3.5" aria-hidden="true" />
             </button>

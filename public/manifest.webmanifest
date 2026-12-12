@@ -1,0 +1,17 @@
+{
+  "name": "Veltrix",
+  "short_name": "Veltrix",
+  "description": "Быстрая бесконтактная оплата заправки метаном, пропаном и бензином со встроенным топливным кошельком в Узбекистане.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F8FAFC",
+  "theme_color": "#2563EB",
+  "icons": [
+    {
+      "src": "/veltrix-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

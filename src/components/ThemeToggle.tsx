@@ -31,24 +31,22 @@ export function ThemeToggle({ compact = false }: ThemeToggleProps) {
       aria-label={t.themeSwitchAria}
       title={label}
       onClick={handleClick}
-      className={`dz-focus inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-xl border bg-[var(--dz-surface)] text-xs font-semibold text-[var(--dz-ink)] transition-all duration-200 hover:bg-[var(--dz-surface-subtle)] whitespace-nowrap ${
-        isDark
-          ? 'border-[#3B82F6]/45 shadow-[0_0_12px_-3px_rgba(59,130,246,0.4)] hover:border-[#60A5FA]/70'
-          : 'border-[var(--dz-border)] hover:border-[var(--dz-border-strong)]'
-      } ${compact ? 'px-2 sm:px-3' : 'px-3'}`}
+      className={`dz-focus inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] text-xs font-semibold text-[var(--dz-ink)] transition-colors duration-150 hover:border-[var(--dz-border-strong)] hover:bg-[var(--dz-surface-subtle)] whitespace-nowrap ${
+        compact ? 'px-2 sm:px-3' : 'px-3'
+      }`}
     >
       <span
         aria-hidden="true"
-        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors duration-300 ${
+        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors duration-200 ${
           isDark
-            ? 'border-[#3B82F6] bg-[#163264] shadow-inner'
-            : 'border-[#B8CBE6] bg-[#E3EEFF]'
+            ? 'border-[#2563EB] bg-[#2563EB]'
+            : 'border-[#CBD5E1] bg-[#E2E8F0]'
         }`}
       >
         <span
-          className={`dz-toggle-thumb flex h-4 w-4 items-center justify-center rounded-full shadow-sm ${
+          className={`dz-toggle-thumb flex h-4 w-4 items-center justify-center rounded-full shadow-xs ${
             isDark
-              ? 'translate-x-[17px] bg-[#0B1830] ring-1 ring-[#60A5FA]/50'
+              ? 'translate-x-[17px] bg-[#09090B]'
               : 'translate-x-[2px] bg-white'
           }`}
         >
@@ -61,7 +59,7 @@ export function ThemeToggle({ compact = false }: ThemeToggleProps) {
           ) : (
             <Moon
               key="moon"
-              className="dz-icon-pop h-2.5 w-2.5 text-[#0B57D0]"
+              className="dz-icon-pop h-2.5 w-2.5 text-[#2563EB]"
               aria-hidden="true"
             />
           )}

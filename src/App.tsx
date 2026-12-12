@@ -24,14 +24,22 @@ import { TopNav } from './components/TopNav';
 import { UZBEKISTAN_STATIONS } from './data/stations';
 import { MusicPlayerProvider, useMusicPlayer } from './lib/musicContext';
 import {
+  buildRepeatOrderDraft,
   canAccessApp,
   filterStationsByCity,
   findNearestStationForFuel,
   formatGuestRemaining,
   isGuestExpired,
+  loadRecentOrdersFromStorage,
+  mergeOrdersWithLocalHistory,
+  saveRecentOrdersToStorage,
+  type RepeatOrderDraft,
   UZBEKISTAN_CITY_CENTERS,
 } from './lib/dezagamiz';
-import { useI18n } from './lib/i18n';
+import {
+  translateCarModel,
+  useI18n,
+} from './lib/i18n';
 import type {
   AccessRole,
   AppView,
@@ -69,6 +77,7 @@ const EMPTY_SESSION: SessionPayload = {
   authenticated: false,
   isCreator: false,
   creatorRole: null,
+  adminProfileRole: null,
   isGuest: false,
   guestExpiresAt: null,
   user: null,
@@ -95,6 +104,8 @@ export default function App() {
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [session, setSession] = useState<SessionPayload>(EMPTY_SESSION);
   const [stations, setStations] = useState<FuelStation[]>(UZBEKISTAN_STATIONS);
+  const [stationsLoading, setStationsLoading] = useState(false);
+  const [stationsError, setStationsError] = useState<string | null>(null);
   const [selectedStationId, setSelectedStationId] = useState<string>(
     UZBEKISTAN_STATIONS[0].id,
   );
@@ -122,6 +133,12 @@ export default function App() {
   const [stationFuelFilter, setStationFuelFilter] = useState<FuelCode | 'all'>('all');
   const [fuelingRequestedFuel, setFuelingRequestedFuel] =
     useState<FuelCode | null>(null);
+  const [vehicleSwitchNotice, setVehicleSwitchNotice] = useState<string | null>(null);
+  const [localRecentOrders, setLocalRecentOrders] = useState<FuelOrder[]>(() =>
+    loadRecentOrdersFromStorage(),
+  );
+  const [repeatOrderDraft, setRepeatOrderDraft] =
+    useState<RepeatOrderDraft | null>(null);
 
   const stationsRef = useRef(stations);
   stationsRef.current = stations;
@@ -438,18 +455,26 @@ export default function App() {
         } else {
           setActiveView('fuel');
         }
-        const loadedStations = await fetchStations().catch(
-          () => UZBEKISTAN_STATIONS,
-        );
+        setStationsLoading(true);
+        setStationsError(null);
+        const loadedStations = await fetchStations().catch(() => {
+          setStationsError(t.stationsLoadErrorTitle);
+          return UZBEKISTAN_STATIONS;
+        });
         setStations(loadedStations);
+        setStationsLoading(false);
         await hydrateMaps();
       } else if (isAutostart) {
         const demo = await autostartDemoSession();
         setSession(demo);
-        const loadedStations = await fetchStations().catch(
-          () => UZBEKISTAN_STATIONS,
-        );
+        setStationsLoading(true);
+        setStationsError(null);
+        const loadedStations = await fetchStations().catch(() => {
+          setStationsError(t.stationsLoadErrorTitle);
+          return UZBEKISTAN_STATIONS;
+        });
         setStations(loadedStations);
+        setStationsLoading(false);
         await hydrateMaps();
       } else {
         setSession(EMPTY_SESSION);
@@ -545,6 +570,18 @@ export default function App() {
     return () => window.clearInterval(interval);
   }, [session.isGuest, session.guestExpiresAt]);
 
+  useEffect(() => {
+    const incoming = [
+      ...(session.activeOrder ? [session.activeOrder] : []),
+      ...(session.orders || []),
+    ];
+    if (incoming.length === 0) return;
+    setLocalRecentOrders((prev) => {
+      const merged = mergeOrdersWithLocalHistory(incoming, prev);
+      return saveRecentOrdersToStorage(merged);
+    });
+  }, [session.orders, session.activeOrder]);
+
   async function handleGateSuccess(payload: SessionPayload) {
     setGuestExpiredBanner(false);
     setEnteringApp(true);
@@ -616,9 +653,6 @@ export default function App() {
       logoClickTimerRef.current = null;
     }
     const nextCount = logoClickCountRef.current + 1;
-    if (nextCount === 3) {
-      setActiveView('showcase');
-    }
     if (nextCount >= 5) {
       logoClickCountRef.current = 0;
       setSecretAdminArmed(true);
@@ -653,6 +687,7 @@ export default function App() {
         setInitialGateMode(resolvedTarget);
         setActiveView('fuel');
         setShowRouteMapOnFuel(false);
+        setVehicleSwitchNotice(null);
       }
     },
     [stopLiveGps, secretAdminArmed],
@@ -661,8 +696,27 @@ export default function App() {
   const handleQuotaExceeded = useCallback(() => setQuotaExceeded(true), []);
   const handleClearGpsError = useCallback(() => setGpsError(null), []);
   const handleClearRequestedFuel = useCallback(() => setFuelingRequestedFuel(null), []);
+  const handleClearRepeatOrderDraft = useCallback(() => setRepeatOrderDraft(null), []);
+  const handleRepeatOrder = useCallback((order: FuelOrder) => {
+    setRepeatOrderDraft(buildRepeatOrderDraft(order));
+    setSelectedStationId(order.stationId);
+    setActiveView('fuel');
+  }, []);
   const handleGoToCards = useCallback(() => setActiveView('profile'), []);
   const handleGoToFuel = useCallback(() => setActiveView('fuel'), []);
+  const handleRetryStations = useCallback(async () => {
+    setStationsLoading(true);
+    setStationsError(null);
+    try {
+      const loaded = await fetchStations();
+      setStations(loaded);
+      await hydrateMaps();
+    } catch {
+      setStationsError(t.stationsLoadErrorTitle);
+    } finally {
+      setStationsLoading(false);
+    }
+  }, [hydrateMaps, t.stationsLoadErrorTitle]);
   const handleOpenAssistant = useCallback(() => setActiveView('assistant'), []);
   const handleOpenStationsMap = useCallback((preferredFuel?: FuelCode) => {
     if (preferredFuel) setStationFuelFilter(preferredFuel);
@@ -756,19 +810,22 @@ export default function App() {
           setInitialGateMode('register');
         }}
         guestExpiredNotice={guestExpiredBanner}
-        onOpenShowcase={() => setPreAuthShowcaseOpen(true)}
       />
     );
   }
 
   const adminOnly = session.isCreator && session.creatorRole === 'admin';
+  const mergedOrders = mergeOrdersWithLocalHistory(
+    session.orders || [],
+    localRecentOrders,
+  );
 
   return (
     <MusicPlayerProvider enabled={hasDriver || session.isCreator}>
       <FuelingOrderChimeObserver activeOrder={session.activeOrder} />
       <div
         data-testid="authenticated-app"
-        className="min-h-screen bg-[var(--dz-bg)] pb-20 text-[var(--dz-ink)] md:pb-12"
+        className="min-h-screen bg-[var(--dz-bg)] pb-20 text-[var(--dz-ink)] lg:pb-12"
       >
       {quotaExceeded && (
         <div className="bg-amber-50 border-b border-amber-200 text-amber-900 dark:bg-amber-950 dark:border-amber-800 dark:text-amber-100 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
@@ -791,6 +848,7 @@ export default function App() {
         activeView={activeView}
         isCreator={session.isCreator}
         creatorRole={session.creatorRole}
+        adminProfileRole={session.adminProfileRole}
         onSelectView={setActiveView}
         onSwitchCreatorRole={handleSwitchCreatorRole}
         onLogout={() => void handleLogout()}
@@ -802,7 +860,7 @@ export default function App() {
           <div
             role="status"
             data-testid="secret-admin-armed-toast"
-            className="dz-feedback-enter mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--dz-primary)]/40 bg-[var(--dz-surface-tint)] px-4 py-3 text-xs sm:text-sm font-semibold text-[var(--dz-ink)] shadow-sm"
+            className="dz-feedback-enter mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-5 py-3.5 text-xs sm:text-sm font-medium text-[var(--dz-ink)] shadow-[var(--dz-shadow-sm)]"
           >
             <div className="flex items-center gap-2.5">
               <KeyRound
@@ -815,7 +873,7 @@ export default function App() {
               type="button"
               aria-label={t.hideForm}
               onClick={() => setSecretAdminArmed(false)}
-              className="dz-focus flex h-7 w-7 items-center justify-center rounded-lg text-[var(--dz-ink-muted)] hover:bg-[var(--dz-surface)] hover:text-[var(--dz-ink)]"
+              className="dz-focus flex h-7 w-7 items-center justify-center rounded-lg text-[var(--dz-ink-muted)] hover:bg-[var(--dz-surface-subtle)] hover:text-[var(--dz-ink)]"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -825,7 +883,7 @@ export default function App() {
         {session.isGuest && session.guestExpiresAt && !adminOnly && (
           <div
             data-testid="guest-mode-banner"
-            className="dz-panel-enter mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--dz-primary)]/25 bg-[var(--dz-surface-tint)] px-4 py-3 text-xs sm:text-sm"
+            className="dz-panel-enter mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-5 py-3.5 text-xs sm:text-sm shadow-[var(--dz-shadow-sm)]"
           >
             <div className="flex flex-wrap items-center gap-2 text-[var(--dz-ink)]">
               <Clock
@@ -833,7 +891,7 @@ export default function App() {
                 aria-hidden="true"
               />
               <span className="font-semibold">{t.guestBannerLabel}:</span>
-              <span className="font-mono-tabular font-bold text-[var(--dz-primary)]">
+              <span className="font-mono-tabular font-bold text-[var(--dz-primary)] dark:text-[#60A5FA]">
                 {formatGuestRemaining(session.guestExpiresAt, lang, nowTick)}
               </span>
               <span className="text-[var(--dz-ink-secondary)]">
@@ -843,7 +901,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => handleLogout('register')}
-              className="dz-focus rounded-xl bg-[var(--dz-primary)] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[var(--dz-primary-hover)] whitespace-nowrap"
+              className="dz-focus rounded-xl bg-[var(--dz-primary)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--dz-primary-hover)] whitespace-nowrap"
             >
               {t.guestUpgradeButton}
             </button>
@@ -882,6 +940,18 @@ export default function App() {
               onClearRequestedFuel={handleClearRequestedFuel}
               onOpenStationsMap={handleOpenStationsMap}
               onOpenAssistant={handleOpenAssistant}
+              externalVehicleNotice={vehicleSwitchNotice}
+              onDismissExternalVehicleNotice={() => setVehicleSwitchNotice(null)}
+              repeatOrderDraft={repeatOrderDraft}
+              onClearRepeatOrderDraft={handleClearRepeatOrderDraft}
+              recentOrders={mergedOrders}
+              onRepeatOrder={handleRepeatOrder}
+              stationsLoading={stationsLoading}
+              stationsError={stationsError}
+              onRetryStations={() => void handleRetryStations()}
+              isGuest={session.isGuest}
+              guestExpiresAt={session.guestExpiresAt}
+              onUpgradeFromGuest={() => void handleLogout('register')}
             />
           )}
 
@@ -907,6 +977,9 @@ export default function App() {
               onStationsResolved={mergeStationLocations}
               onQuotaExceeded={handleQuotaExceeded}
               onChooseStation={handleChooseStation}
+              stationsLoading={stationsLoading}
+              stationsError={stationsError}
+              onRetryStations={() => void handleRetryStations()}
             />
           )}
 
@@ -935,15 +1008,40 @@ export default function App() {
 
           {!adminOnly && activeView === 'history' && (
             <HistoryLedger
-              orders={session.orders}
+              orders={mergedOrders}
+              personalCard={session.user?.personalCard}
               onGoToFuel={handleGoToFuel}
+              onGoToCards={handleGoToCards}
+              onRepeatOrder={handleRepeatOrder}
             />
           )}
 
           {!adminOnly && activeView === 'profile' && session.user && (
             <ProfileAndCards
               user={session.user}
+              isGuest={session.isGuest}
+              onUpgradeFromGuest={() => void handleLogout('register')}
               onUpdateSession={setSession}
+              onVehicleSwitched={(carModelName, supportedFuels) => {
+                const translatedCar = translateCarModel(carModelName, lang);
+                const fuelsText =
+                  supportedFuels.length > 0
+                    ? supportedFuels
+                        .map((code) =>
+                          code === 'metan'
+                            ? t.fuelMetan
+                            : code === 'propan'
+                              ? t.fuelPropan
+                              : code === 'ai92'
+                                ? t.fuelAi92
+                                : t.fuelAi95,
+                        )
+                        .join(' · ')
+                    : t.carEvOnlyWarn;
+                setVehicleSwitchNotice(
+                  `${t.vehicleSwitchedBannerPrefix} ${translatedCar} — ${t.vehicleSwitchedFuelsUpdated} (${fuelsText})`,
+                );
+              }}
             />
           )}
 
@@ -951,6 +1049,7 @@ export default function App() {
             <CreatorSection
               isCreator={session.isCreator}
               hasDriverAccount={hasDriver}
+              adminProfileRole={session.adminProfileRole}
               onSessionUpdate={handleCreatorSessionUpdate}
               onStationsUpdated={setStations}
               onSwitchToDriver={handleSwitchCreatorToDriver}

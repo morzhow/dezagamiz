@@ -3,59 +3,59 @@
 
 :root {
   color-scheme: light;
-  /* dezagamiz Blue & White Custom Design System (Light) */
-  --dz-bg: #f4f7fb;
+  /* Veltrix Minimalist Fintech Design System (Light) */
+  --dz-bg: #f8fafc;
   --dz-surface: #ffffff;
-  --dz-surface-subtle: #eef4fc;
-  --dz-surface-tint: #e3eeff;
-  --dz-ink: #0a1d3b;
-  --dz-ink-secondary: #425a7a;
-  --dz-ink-muted: #6c82a0;
-  --dz-primary: #0b57d0;
-  --dz-primary-hover: #0842a0;
-  --dz-primary-deep: #092c63;
-  --dz-primary-bright: #1a73e8;
-  --dz-border: #d9e4f2;
-  --dz-border-strong: #b8cbe6;
-  --dz-success: #0d7a52;
-  --dz-success-bg: #e8f6f0;
-  --dz-warning: #b36b00;
-  --dz-warning-bg: #fff6e5;
-  --dz-danger: #c62828;
-  --dz-danger-bg: #fdecec;
-  --dz-shadow-sm: 0 1px 2px rgba(10, 29, 59, 0.04);
-  --dz-shadow-card: 0 8px 24px -8px rgba(11, 87, 208, 0.08), 0 1px 3px rgba(10, 29, 59, 0.04);
+  --dz-surface-subtle: #f1f5f9;
+  --dz-surface-tint: #eff6ff;
+  --dz-ink: #0f172a;
+  --dz-ink-secondary: #475569;
+  --dz-ink-muted: #64748b;
+  --dz-primary: #2563eb;
+  --dz-primary-hover: #1d4ed8;
+  --dz-primary-deep: #18181b;
+  --dz-primary-bright: #3b82f6;
+  --dz-border: #e2e8f0;
+  --dz-border-strong: #cbd5e1;
+  --dz-success: #16a34a;
+  --dz-success-bg: #f0fdf4;
+  --dz-warning: #d97706;
+  --dz-warning-bg: #fffbeb;
+  --dz-danger: #dc2626;
+  --dz-danger-bg: #fef2f2;
+  --dz-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --dz-shadow-card: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px -1px rgba(15, 23, 42, 0.04);
 }
 
 .dark {
   color-scheme: dark;
-  /* dezagamiz Deep Navy Dark System */
-  --dz-bg: #071122;
-  --dz-surface: #0e1b33;
-  --dz-surface-subtle: #142442;
-  --dz-surface-tint: #193159;
-  --dz-ink: #f1f6ff;
-  --dz-ink-secondary: #b4c6e0;
-  --dz-ink-muted: #7f97ba;
-  --dz-primary: #3b82f6;
-  --dz-primary-hover: #2563eb;
-  --dz-primary-deep: #092c63;
+  /* Veltrix Minimalist Fintech Design System (Dark Graphite) */
+  --dz-bg: #09090b;
+  --dz-surface: #18181b;
+  --dz-surface-subtle: #202024;
+  --dz-surface-tint: rgba(37, 99, 235, 0.14);
+  --dz-ink: #fafafa;
+  --dz-ink-secondary: #a1a1aa;
+  --dz-ink-muted: #71717a;
+  --dz-primary: #2563eb;
+  --dz-primary-hover: #1d4ed8;
+  --dz-primary-deep: #18181b;
   --dz-primary-bright: #60a5fa;
-  --dz-border: #1e3356;
-  --dz-border-strong: #2c4875;
-  --dz-success: #34d399;
-  --dz-success-bg: #0d2b22;
-  --dz-warning: #fbbf24;
-  --dz-warning-bg: #2e200a;
-  --dz-danger: #f87171;
-  --dz-danger-bg: #311216;
-  --dz-shadow-sm: 0 1px 2px rgba(2, 6, 16, 0.35);
-  --dz-shadow-card: 0 10px 28px -8px rgba(2, 6, 16, 0.55), 0 1px 3px rgba(2, 6, 16, 0.35);
+  --dz-border: #27272a;
+  --dz-border-strong: #3f3f46;
+  --dz-success: #16a34a;
+  --dz-success-bg: rgba(22, 163, 74, 0.14);
+  --dz-warning: #d97706;
+  --dz-warning-bg: rgba(217, 119, 6, 0.14);
+  --dz-danger: #dc2626;
+  --dz-danger-bg: rgba(220, 38, 38, 0.14);
+  --dz-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --dz-shadow-card: 0 2px 8px -2px rgba(0, 0, 0, 0.45), 0 1px 2px rgba(0, 0, 0, 0.3);
 }
 
 @layer base {
   html {
-    font-family: "Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     background-color: var(--dz-bg);
     color: var(--dz-ink);
     -webkit-font-smoothing: antialiased;
@@ -66,12 +66,13 @@
   h2,
   h3,
   .font-display {
-    font-family: "Plus Jakarta Sans", "Manrope", sans-serif;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    letter-spacing: -0.02em;
     text-wrap: balance;
   }
 
   .font-serif-editorial {
-    font-family: "Newsreader", Georgia, "Times New Roman", serif;
+    font-family: "Inter", Georgia, serif;
     text-wrap: balance;
   }
 
@@ -85,24 +86,20 @@
   }
 }
 
-/* Custom subtle blue-and-white focus ring for accessibility */
+/* Crisp accessible focus ring without neon blur */
 .dz-focus:focus-visible {
   outline: 2px solid var(--dz-primary);
   outline-offset: 2px;
 }
 
-html.dark .dz-focus:focus-visible {
-  box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.25);
-}
-
 /* Smooth transitions for inputs, selects & form controls in both Light and Dark mode */
 :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
   transition-property: border-color, box-shadow, background-color, color;
-  transition-duration: 160ms;
+  transition-duration: 150ms;
   transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* View Transitions API radial circular reveal for Dark <-> Light mode */
+/* View Transitions API smooth crossfade/reveal for Dark <-> Light mode */
 html.dz-theme-vt::view-transition-old(root),
 html.dz-theme-vt::view-transition-new(root) {
   animation: none;
@@ -117,17 +114,12 @@ html.dz-theme-vt::view-transition-new(root) {
   z-index: 9998;
 }
 
-@keyframes dzThemeRadialRipple {
+@keyframes dzThemeSubtleFade {
   0% {
-    opacity: 0.42;
-    transform: scale(0.05);
-  }
-  55% {
-    opacity: 0.24;
+    opacity: 0.16;
   }
   100% {
     opacity: 0;
-    transform: scale(1.1);
   }
 }
 
@@ -137,62 +129,38 @@ html.dz-theme-vt::view-transition-new(root) {
 
 html.dz-theme-switching .dz-theme-wave-overlay {
   display: block;
-  background: radial-gradient(
-    circle at var(--dz-theme-x, 85%) var(--dz-theme-y, 32px),
-    rgba(26, 115, 232, 0.22) 0%,
-    rgba(11, 87, 208, 0.08) 38%,
-    transparent 70%
-  );
-  transform-origin: var(--dz-theme-x, 85%) var(--dz-theme-y, 32px);
-  animation: dzThemeRadialRipple 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  background-color: rgba(15, 23, 42, 0.06);
+  animation: dzThemeSubtleFade 380ms ease-out forwards;
 }
 
 /* Smooth surface, border, text & icon crossfade when toggling Dark Mode ON/OFF */
 html.dz-theme-switching,
-html.dz-theme-switching *:not(.dz-toggle-thumb):not(.gm-style *):not(.dz-theme-wave-overlay),
+html.dz-theme-switching *:not(.dz-toggle-thumb):not(.gm-style *):not(.dz-theme-wave-overlay):not(.dz-nav-slider),
 html.dz-theme-switching *::before,
 html.dz-theme-switching *::after {
-  transition-property: background-color, border-color, color, fill, stroke, box-shadow, opacity !important;
-  transition-duration: 420ms !important;
+  transition-property: background-color, border-color, color, fill, stroke, opacity !important;
+  transition-duration: 320ms !important;
   transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
 
-/* Springy thumb glide + subtle spin for Dark Mode ON/OFF switch */
+/* Clean springy thumb glide for Dark Mode switch */
 .dz-toggle-thumb {
-  transition: transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1),
-    background-color 240ms ease,
-    box-shadow 240ms ease;
+  transition: transform 260ms cubic-bezier(0.34, 1.4, 0.64, 1),
+    background-color 200ms ease;
 }
 
-/* Active glow reserved strictly for Dark Mode action elements so Light Mode stays identical */
-html.dark .dz-dark-active-glow {
-  box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.35),
-    0 8px 20px -6px rgba(59, 130, 246, 0.38);
-}
-
-/* Tactile micro-animations for every interactive button (compositor-only, excludes Google Maps internals) */
+/* Tactile micro-animations for interactive controls (compositor-only, excludes Google Maps internals) */
 :where(button:not(:disabled):not(.gm-style *)),
 :where([role="button"]:not([aria-disabled="true"]):not(.gm-style *)),
 a.dz-focus {
-  transition-property: transform, scale, background-color, border-color, color, box-shadow, opacity, filter;
-  transition-duration: 160ms;
+  transition-property: transform, scale, background-color, border-color, color, box-shadow, opacity;
+  transition-duration: 150ms;
   transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-@media (hover: hover) {
-  :where(button:not(:disabled):not(.gm-style *):not([class*="-translate-y"])):hover,
-  :where([role="button"]:not([aria-disabled="true"]):not(.gm-style *):not([class*="-translate-y"])):hover {
-    transform: translateY(-1px);
-  }
-
-  :where(button[class*="-translate-y"]:not(:disabled)):hover {
-    scale: 1.06;
-  }
 }
 
 :where(button:not(:disabled):not(.gm-style *)):active,
 :where([role="button"]:not([aria-disabled="true"]):not(.gm-style *)):active {
-  scale: 0.97;
+  scale: 0.985;
 }
 
 button:disabled {
@@ -218,40 +186,40 @@ button:disabled {
 @keyframes dzSectionIn {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.994);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
   }
 }
 
 @keyframes dzCardIn {
   from {
     opacity: 0;
-    transform: translateY(14px) scale(0.985);
+    transform: translateY(10px);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
   }
 }
 
 @keyframes dzPanelExpand {
   from {
     opacity: 0;
-    transform: translateY(6px) scale(0.99);
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
   }
 }
 
 @keyframes dzModalPop {
   from {
     opacity: 0;
-    transform: scale(0.95) translateY(10px);
+    transform: scale(0.97) translateY(6px);
   }
   to {
     opacity: 1;
@@ -268,24 +236,14 @@ button:disabled {
   }
 }
 
-@keyframes dzIconFloat {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-4px);
-  }
-}
-
 @keyframes dzIconPop {
   0% {
     opacity: 0.4;
-    transform: scale(0.75) rotate(-18deg);
+    transform: scale(0.8);
   }
   100% {
     opacity: 1;
-    transform: scale(1) rotate(0deg);
+    transform: scale(1);
   }
 }
 
@@ -303,43 +261,33 @@ button:disabled {
 @keyframes dzFeedbackSlide {
   from {
     opacity: 0;
-    transform: translateY(-4px) scale(0.985);
+    transform: translateY(-4px);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
   }
 }
 
 @keyframes dzPageSlideForward {
   from {
     opacity: 0;
-    transform: translate3d(44px, 0, 0) scale(0.992);
+    transform: translate3d(32px, 0, 0);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes dzPageSlideBackward {
   from {
     opacity: 0;
-    transform: translate3d(-44px, 0, 0) scale(0.992);
+    transform: translate3d(-32px, 0, 0);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-}
-
-@keyframes dzPanelDrift {
-  0%,
-  100% {
-    transform: translate3d(-6%, -4%, 0) scale(1);
-  }
-  50% {
-    transform: translate3d(8%, 6%, 0) scale(1.06);
+    transform: translate3d(0, 0, 0);
   }
 }
 
@@ -348,15 +296,11 @@ button:disabled {
 }
 
 .dz-page-slide-forward {
-  animation: dzPageSlideForward 290ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: dzPageSlideForward 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .dz-page-slide-backward {
-  animation: dzPageSlideBackward 290ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-.dz-panel-drift {
-  animation: dzPanelDrift 11s ease-in-out infinite;
+  animation: dzPageSlideBackward 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .dz-loading-bar {
@@ -369,64 +313,141 @@ button:disabled {
 }
 
 .dz-section-enter {
-  animation: dzSectionIn 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: dzSectionIn 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .dz-card-enter {
-  animation: dzCardIn 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: dzCardIn 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .dz-panel-enter {
-  animation: dzPanelExpand 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: dzPanelExpand 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .dz-feedback-enter {
-  animation: dzFeedbackSlide 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: dzFeedbackSlide 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .dz-modal-backdrop {
-  animation: dzBackdropFade 180ms ease-out both;
+  animation: dzBackdropFade 160ms ease-out both;
 }
 
 .dz-modal-card {
-  animation: dzModalPop 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-.dz-icon-float {
-  animation: dzIconFloat 3.6s ease-in-out infinite;
+  animation: dzModalPop 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .dz-icon-pop {
-  animation: dzIconPop 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: dzIconPop 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .dz-stagger-1 {
-  animation-delay: 45ms;
+  animation-delay: 40ms;
 }
 
 .dz-stagger-2 {
-  animation-delay: 90ms;
+  animation-delay: 80ms;
 }
 
 .dz-stagger-3 {
-  animation-delay: 135ms;
+  animation-delay: 120ms;
 }
 
 .dz-stagger-4 {
-  animation-delay: 180ms;
+  animation-delay: 160ms;
 }
 
 .dz-card-hover {
-  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
-    box-shadow 200ms cubic-bezier(0.16, 1, 0.3, 1),
-    border-color 180ms ease;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
 }
 
 @media (hover: hover) {
   .dz-card-hover:hover {
-    transform: translateY(-2px);
+    border-color: var(--dz-border-strong);
     box-shadow: var(--dz-shadow-card);
   }
+}
+
+@keyframes dzQrScanSweep {
+  0%,
+  100% {
+    transform: translateY(-64px);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translateY(64px);
+    opacity: 0.95;
+  }
+}
+
+.dz-qr-scanline {
+  animation: dzQrScanSweep 2.1s ease-in-out infinite;
+}
+
+.dz-range-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--dz-border);
+  outline: none;
+  cursor: pointer;
+}
+
+.dz-range-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: var(--dz-primary);
+  border: 3px solid var(--dz-surface);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.dz-range-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+}
+
+.dz-range-slider::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: var(--dz-primary);
+  border: 3px solid var(--dz-surface);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes dzSkeletonShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.dz-skeleton {
+  background: linear-gradient(
+    90deg,
+    #e2e8f0 0%,
+    #f1f5f9 50%,
+    #e2e8f0 100%
+  );
+  background-size: 200% 100%;
+  animation: dzSkeletonShimmer 1.45s ease-in-out infinite;
+}
+
+html.dark .dz-skeleton {
+  background: linear-gradient(
+    90deg,
+    #18181b 0%,
+    #27272a 50%,
+    #18181b 100%
+  );
+  background-size: 200% 100%;
 }
 
 @media (prefers-reduced-motion: reduce) {

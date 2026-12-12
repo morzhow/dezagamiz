@@ -52,7 +52,7 @@ function applyRootThemeDom(next: ThemeMode) {
   root.dataset.theme = next;
   const metaTheme = document.querySelector('meta[name="theme-color"]');
   if (metaTheme) {
-    metaTheme.setAttribute('content', isDark ? '#071122' : '#0B57D0');
+    metaTheme.setAttribute('content', isDark ? '#09090B' : '#F8FAFC');
   }
 }
 

@@ -9,7 +9,6 @@ import { ThemeProvider } from './lib/theme.tsx';
   window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
 };
 const origConsoleError = console.error;
-const origConsoleWarn = console.warn;
 console.error = (...args: unknown[]) => {
   const msg = args.map((a) => String(a)).join(' ');
   const isMapIdFallbackNotice =
@@ -20,7 +19,6 @@ console.error = (...args: unknown[]) => {
         msg.includes('идентификатор')));
   if (isMapIdFallbackNotice) {
     window.dispatchEvent(new CustomEvent('gmp-mapid-unavailable'));
-    origConsoleWarn.apply(console, ['[dezagamiz] Map ID fallback active:', ...args]);
     return;
   }
   origConsoleError.apply(console, args);

@@ -1,5 +1,6 @@
 import type {
   AccessRole,
+  AdminProfileRole,
   AssistantAction,
   CreatorDemoEvent,
   CreatorOverview,
@@ -76,7 +77,15 @@ async function apiFetch<T>(
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data.error || 'Ошибка соединения с сервером');
+    const err = new Error(data.error || 'Ошибка соединения с сервером') as Error & {
+      status?: number;
+      errorCode?: string;
+    };
+    err.status = res.status;
+    if (typeof data.errorCode === 'string') {
+      err.errorCode = data.errorCode;
+    }
+    throw err;
   }
   return data as T;
 }
@@ -107,6 +116,54 @@ export async function registerAndBindCard(payload: {
     setStoredSessionId(res.sessionId);
   }
   return res;
+}
+
+export async function sendSmsCode(phone: string): Promise<{
+  ok: boolean;
+  sent: boolean;
+  expiresInSeconds: number;
+}> {
+  return apiFetch<{
+    ok: boolean;
+    sent: boolean;
+    expiresInSeconds: number;
+  }>('/api/auth/send-sms', {
+    method: 'POST',
+    body: JSON.stringify({ phone }),
+  });
+}
+
+export async function verifySmsCodeWithServer(
+  phone: string,
+  code: string,
+): Promise<{
+  ok: boolean;
+  verified: boolean;
+  errorCode?: string;
+}> {
+  const sessionId = getStoredSessionId();
+  const headers = new Headers();
+  headers.set('Content-Type', 'application/json');
+  if (sessionId) {
+    headers.set('x-session-id', sessionId);
+  }
+
+  const res = await fetch('/api/auth/verify-sms', {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: JSON.stringify({ phone, code }),
+  });
+
+  const data = (await res.json().catch(() => ({}))) as {
+    verified?: boolean;
+    errorCode?: string;
+  };
+  return {
+    ok: res.ok,
+    verified: Boolean(res.ok && data.verified),
+    errorCode: typeof data.errorCode === 'string' ? data.errorCode : undefined,
+  };
 }
 
 export async function loginWithPhone(
@@ -399,6 +456,7 @@ export async function createFuelOrder(payload: {
   amountUzs: number;
   cardId: string;
   bayCode?: string;
+  idempotencyKey?: string;
 }): Promise<SessionPayload> {
   return apiFetch<SessionPayload>('/api/orders', {
     method: 'POST',
@@ -427,12 +485,13 @@ export async function rateFuelOrder(
 export async function unlockCreatorSection(
   code: string,
   role: AccessRole = 'admin',
+  adminProfileRole?: AdminProfileRole,
 ): Promise<SessionPayload & { sessionId?: string; overview: CreatorOverview }> {
   const res = await apiFetch<
     SessionPayload & { sessionId?: string; overview: CreatorOverview }
   >('/api/creator/unlock', {
     method: 'POST',
-    body: JSON.stringify({ code, role }),
+    body: JSON.stringify({ code, role, adminProfileRole }),
   });
   if (res.sessionId) {
     setStoredSessionId(res.sessionId);
@@ -442,10 +501,11 @@ export async function unlockCreatorSection(
 
 export async function switchCreatorRole(
   role: AccessRole,
+  adminProfileRole?: AdminProfileRole,
 ): Promise<SessionPayload> {
   return apiFetch<SessionPayload>('/api/creator/role', {
     method: 'POST',
-    body: JSON.stringify({ role }),
+    body: JSON.stringify({ role, adminProfileRole }),
   });
 }
 

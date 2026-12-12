@@ -2,22 +2,22 @@
   "users": {
     "usr-5c9399e7": {
       "id": "usr-5c9399e7",
-      "fullName": "Тимур Абдуллаев",
+      "fullName": "Азизбек Каримов",
       "phone": "+998 90 123 45 67",
-      "carModel": "Chevrolet Gentra",
-      "plateNumber": "01 B 555 DA",
+      "carModel": "Chevrolet Cobalt",
+      "plateNumber": "01 A 777 AA",
       "preferredFuel": "metan",
       "isRegistered": true,
       "cards": [
         {
-          "id": "card-c06f2f4e",
+          "id": "card-08e1c992",
           "network": "Uzcard",
           "maskedNumber": "8600 •••• •••• 5676",
           "last4": "5676",
           "expiry": "08/29",
-          "holderName": "ТИМУР АБДУЛЛАЕВ",
+          "holderName": "АЗИЗБЕК КАРИМОВ",
           "isDefault": true,
-          "addedAt": "2026-11-14T08:35:20.408Z"
+          "addedAt": "2026-11-27T11:36:43.955Z"
         }
       ],
       "createdAt": "2026-11-14T08:35:20.408Z"
@@ -28,7 +28,7 @@
       "phone": "+998 90 777 45 12",
       "carModel": "Chevrolet Lacetti",
       "plateNumber": "01 A 888 AA",
-      "preferredFuel": "propan",
+      "preferredFuel": "metan",
       "isRegistered": true,
       "cards": [
         {
@@ -49,7 +49,7 @@
           "carModel": "Chevrolet Lacetti",
           "plateNumber": "01 A 888 AA",
           "preferredFuel": "metan",
-          "isDefault": false,
+          "isDefault": true,
           "addedAt": "2026-11-14T08:56:25.557Z"
         },
         {
@@ -57,7 +57,7 @@
           "carModel": "Chevrolet Lacetti",
           "plateNumber": "01 A 888 AA",
           "preferredFuel": "propan",
-          "isDefault": true,
+          "isDefault": false,
           "addedAt": "2026-11-15T08:36:58.623Z"
         },
         {
@@ -67,12 +67,271 @@
           "preferredFuel": "propan",
           "isDefault": false,
           "addedAt": "2026-11-15T08:40:03.634Z"
+        },
+        {
+          "id": "veh-40293986",
+          "carModel": "BYD Song Plus",
+          "plateNumber": "01 B 909 AA",
+          "preferredFuel": "ai95",
+          "isDefault": false,
+          "addedAt": "2026-11-24T06:40:51.883Z"
+        },
+        {
+          "id": "veh-a7738677",
+          "carModel": "BYD Song Plus",
+          "plateNumber": "01 B 909 AA",
+          "preferredFuel": "ai95",
+          "isDefault": false,
+          "addedAt": "2026-11-24T06:41:22.383Z"
         }
-      ]
+      ],
+      "personalCard": {
+        "id": "dzc-a24e1383",
+        "cardNumber": "7788218001144543",
+        "maskedNumber": "7788 •••• •••• 4543",
+        "last4": "4543",
+        "holderName": "АЗИЗБЕК КАРИМОВ",
+        "expiry": "11/30",
+        "tier": "prime",
+        "style": "cobalt",
+        "balanceUzs": 300000,
+        "bonusUzs": 25000,
+        "cashbackRate": 0.05,
+        "isFrozen": false,
+        "carModel": "Chevrolet Lacetti",
+        "plateNumber": "01 A 888 AA",
+        "issuedAt": "2026-11-24T06:39:02.326Z",
+        "transactions": [
+          {
+            "id": "tx-820185d0",
+            "type": "cashback",
+            "amountUzs": 2500,
+            "balanceAfterUzs": 300000,
+            "description": "Кэшбэк 5% (DZ-832834)",
+            "stationName": "Veltrix АГНКС Чиланзар-14",
+            "receiptCode": "DZ-832834",
+            "createdAt": "2026-11-24T06:50:11.903Z"
+          },
+          {
+            "id": "tx-3b477d06",
+            "type": "payment",
+            "amountUzs": -50000,
+            "balanceAfterUzs": 300000,
+            "description": "Метан (CNG) · №1",
+            "stationName": "Veltrix АГНКС Чиланзар-14",
+            "receiptCode": "DZ-832834",
+            "createdAt": "2026-11-24T06:50:11.903Z"
+          },
+          {
+            "id": "tx-a1d9763c",
+            "type": "topup",
+            "amountUzs": 100000,
+            "balanceAfterUzs": 350000,
+            "description": "Пополнение баланса карты Veltrix",
+            "createdAt": "2026-11-24T06:50:07.898Z"
+          },
+          {
+            "id": "tx-3aad5772",
+            "type": "cashback",
+            "amountUzs": 2500,
+            "balanceAfterUzs": 250000,
+            "description": "Кэшбэк 5% (DZ-708736)",
+            "stationName": "Veltrix АГНКС Чиланзар-14",
+            "receiptCode": "DZ-708736",
+            "createdAt": "2026-11-24T06:48:19.639Z"
+          },
+          {
+            "id": "tx-6d92f5b2",
+            "type": "payment",
+            "amountUzs": -50000,
+            "balanceAfterUzs": 250000,
+            "description": "Пропан (LPG) · №1",
+            "stationName": "Veltrix АГНКС Чиланзар-14",
+            "receiptCode": "DZ-708736",
+            "createdAt": "2026-11-24T06:48:19.639Z"
+          },
+          {
+            "id": "tx-acea9d64",
+            "type": "topup",
+            "amountUzs": 100000,
+            "balanceAfterUzs": 300000,
+            "description": "Пополнение баланса карты Veltrix",
+            "createdAt": "2026-11-24T06:48:15.657Z"
+          },
+          {
+            "id": "tx-d553b952",
+            "type": "cashback",
+            "amountUzs": 2500,
+            "balanceAfterUzs": 200000,
+            "description": "Кэшбэк 5% (DZ-368148)",
+            "stationName": "Veltrix АГНКС Чиланзар-14",
+            "receiptCode": "DZ-368148",
+            "createdAt": "2026-11-24T06:46:51.338Z"
+          },
+          {
+            "id": "tx-edff89b8",
+            "type": "payment",
+            "amountUzs": -50000,
+            "balanceAfterUzs": 200000,
+            "description": "Метан (CNG) · №1",
+            "stationName": "Veltrix АГНКС Чиланзар-14",
+            "receiptCode": "DZ-368148",
+            "createdAt": "2026-11-24T06:46:51.338Z"
+          },
+          {
+            "id": "tx-55935a87",
+            "type": "cashback",
+            "amountUzs": 2500,
+            "balanceAfterUzs": 250000,
+            "description": "Кэшбэк 5% (DZ-901182)",
+            "stationName": "Veltrix АГНКС Чиланзар-14",
+            "receiptCode": "DZ-901182",
+            "createdAt": "2026-11-24T06:46:12.760Z"
+          },
+          {
+            "id": "tx-b107944c",
+            "type": "payment",
+            "amountUzs": -50000,
+            "balanceAfterUzs": 250000,
+            "description": "Пропан (LPG) · №1",
+            "stationName": "Veltrix АГНКС Чиланзар-14",
+            "receiptCode": "DZ-901182",
+            "createdAt": "2026-11-24T06:46:12.760Z"
+          },
+          {
+            "id": "tx-832b3e66",
+            "type": "cashback",
+            "amountUzs": 2500,
+            "balanceAfterUzs": 300000,
+            "description": "Кэшбэк 5% (DZ-659582)",
+            "stationName": "Veltrix АГНКС Чиланзар-14",
+            "receiptCode": "DZ-659582",
+            "createdAt": "2026-11-24T06:45:26.780Z"
+          },
+          {
+            "id": "tx-26843eca",
+            "type": "payment",
+            "amountUzs": -50000,
+            "balanceAfterUzs": 300000,
+            "description": "Метан (CNG) · №1",
+            "stationName": "Veltrix АГНКС Чиланзар-14",
+            "receiptCode": "DZ-659582",
+            "createdAt": "2026-11-24T06:45:26.780Z"
+          },
+          {
+            "id": "tx-5a674065",
+            "type": "cashback",
+            "amountUzs": 2500,
+            "balanceAfterUzs": 350000,
+            "description": "Кэшбэк 5% (DZ-389886)",
+            "stationName": "Veltrix АГНКС Чиланзар-14",
+            "receiptCode": "DZ-389886",
+            "createdAt": "2026-11-24T06:44:21.200Z"
+          },
+          {
+            "id": "tx-8be65b7f",
+            "type": "payment",
+            "amountUzs": -50000,
+            "balanceAfterUzs": 350000,
+            "description": "Пропан (LPG) · №1",
+            "stationName": "Veltrix АГНКС Чиланзар-14",
+            "receiptCode": "DZ-389886",
+            "createdAt": "2026-11-24T06:44:21.200Z"
+          },
+          {
+            "id": "tx-3b004465",
+            "type": "cashback",
+            "amountUzs": 5000,
+            "balanceAfterUzs": 400000,
+            "description": "Кэшбэк 5% (DZ-983087)",
+            "stationName": "Veltrix АГНКС Чиланзар-14",
+            "receiptCode": "DZ-983087",
+            "createdAt": "2026-11-24T06:43:23.946Z"
+          },
+          {
+            "id": "tx-3564be36",
+            "type": "payment",
+            "amountUzs": -100000,
+            "balanceAfterUzs": 400000,
+            "description": "Метан (CNG) · №1",
+            "stationName": "Veltrix АГНКС Чиланзар-14",
+            "receiptCode": "DZ-983087",
+            "createdAt": "2026-11-24T06:43:23.946Z"
+          },
+          {
+            "id": "tx-f8bcdd07",
+            "type": "topup",
+            "amountUzs": 100000,
+            "balanceAfterUzs": 500000,
+            "description": "Пополнение баланса карты Veltrix",
+            "createdAt": "2026-11-24T06:43:19.062Z"
+          },
+          {
+            "id": "tx-5cfc9d65",
+            "type": "cashback",
+            "amountUzs": 5000,
+            "balanceAfterUzs": 400000,
+            "description": "Кэшбэк 5% (DZ-301231)",
+            "stationName": "Veltrix АГНКС Чиланзар-14",
+            "receiptCode": "DZ-301231",
+            "createdAt": "2026-11-24T06:42:40.592Z"
+          },
+          {
+            "id": "tx-c82a6cf2",
+            "type": "payment",
+            "amountUzs": -100000,
+            "balanceAfterUzs": 400000,
+            "description": "Пропан (LPG) · №1",
+            "stationName": "Veltrix АГНКС Чиланзар-14",
+            "receiptCode": "DZ-301231",
+            "createdAt": "2026-11-24T06:42:40.592Z"
+          },
+          {
+            "id": "tx-3db9e9e9",
+            "type": "topup",
+            "amountUzs": 100000,
+            "balanceAfterUzs": 500000,
+            "description": "Пополнение баланса карты Veltrix",
+            "createdAt": "2026-11-24T06:42:34.235Z"
+          },
+          {
+            "id": "tx-c4c3e8c9",
+            "type": "topup",
+            "amountUzs": 100000,
+            "balanceAfterUzs": 400000,
+            "description": "Пополнение баланса карты Veltrix",
+            "createdAt": "2026-11-24T06:41:20.869Z"
+          },
+          {
+            "id": "tx-c674dc19",
+            "type": "topup",
+            "amountUzs": 100000,
+            "balanceAfterUzs": 300000,
+            "description": "Пополнение баланса карты Veltrix",
+            "createdAt": "2026-11-24T06:40:50.371Z"
+          },
+          {
+            "id": "tx-8faf1615",
+            "type": "topup",
+            "amountUzs": 100000,
+            "balanceAfterUzs": 200000,
+            "description": "Пополнение баланса карты Veltrix",
+            "createdAt": "2026-11-24T06:39:02.453Z"
+          },
+          {
+            "id": "tx-f9589187",
+            "type": "issue_topup",
+            "amountUzs": 100000,
+            "balanceAfterUzs": 100000,
+            "description": "Стартовое пополнение при выпуске карты Veltrix",
+            "createdAt": "2026-11-24T06:39:02.326Z"
+          }
+        ]
+      }
     },
     "usr-guest-171bc107": {
       "id": "usr-guest-171bc107",
-      "fullName": "Гость dezagamiz",
+      "fullName": "Гость Veltrix",
       "phone": "+998 90 000 00 03",
       "carModel": "Chevrolet Cobalt (Гость)",
       "plateNumber": "01 G 003 DZ",
@@ -94,7 +353,7 @@
     },
     "usr-guest-8de2b1dc": {
       "id": "usr-guest-8de2b1dc",
-      "fullName": "Гость dezagamiz",
+      "fullName": "Гость Veltrix",
       "phone": "+998 90 000 00 03",
       "carModel": "Chevrolet Cobalt (Гость)",
       "plateNumber": "01 G 003 DZ",
@@ -116,7 +375,7 @@
     },
     "usr-guest-ba191f7b": {
       "id": "usr-guest-ba191f7b",
-      "fullName": "Гость dezagamiz",
+      "fullName": "Гость Veltrix",
       "phone": "+998 90 000 00 03",
       "carModel": "Chevrolet Cobalt (Гость)",
       "plateNumber": "01 G 003 DZ",
@@ -138,7 +397,7 @@
     },
     "usr-guest-37da2c4c": {
       "id": "usr-guest-37da2c4c",
-      "fullName": "Гость dezagamiz",
+      "fullName": "Гость Veltrix",
       "phone": "+998 90 000 00 03",
       "carModel": "Chevrolet Cobalt (Гость)",
       "plateNumber": "01 G 003 DZ",
@@ -162,7 +421,7 @@
         "cardNumber": "7788220811707246",
         "maskedNumber": "7788 •••• •••• 7246",
         "last4": "7246",
-        "holderName": "ГОСТЬ DEZAGAMIZ",
+        "holderName": "ГОСТЬ Veltrix",
         "expiry": "11/30",
         "tier": "prime",
         "style": "night",
@@ -172,12 +431,13 @@
         "isFrozen": false,
         "carModel": "Chevrolet Cobalt (Гость)",
         "plateNumber": "01 G 003 DZ",
-        "issuedAt": "2026-11-17T06:06:30.535Z"
+        "issuedAt": "2026-11-17T06:06:30.535Z",
+        "transactions": []
       }
     },
     "usr-guest-110820b9": {
       "id": "usr-guest-110820b9",
-      "fullName": "Гость dezagamiz",
+      "fullName": "Гость Veltrix",
       "phone": "+998 90 000 00 03",
       "carModel": "Chevrolet Cobalt (Гость)",
       "plateNumber": "01 G 003 DZ",
@@ -199,7 +459,7 @@
     },
     "usr-guest-cdc2c6d7": {
       "id": "usr-guest-cdc2c6d7",
-      "fullName": "Гость dezagamiz",
+      "fullName": "Гость Veltrix",
       "phone": "+998 90 000 00 03",
       "carModel": "Chevrolet Cobalt (Гость)",
       "plateNumber": "01 G 003 DZ",
@@ -221,7 +481,7 @@
     },
     "usr-guest-3277b567": {
       "id": "usr-guest-3277b567",
-      "fullName": "Гость dezagamiz",
+      "fullName": "Гость Veltrix",
       "phone": "+998 90 000 00 03",
       "carModel": "Chevrolet Cobalt (Гость)",
       "plateNumber": "01 G 003 DZ",
@@ -243,7 +503,7 @@
     },
     "usr-guest-39c774b0": {
       "id": "usr-guest-39c774b0",
-      "fullName": "Гость dezagamiz",
+      "fullName": "Гость Veltrix",
       "phone": "+998 90 000 00 03",
       "carModel": "Chevrolet Cobalt (Гость)",
       "plateNumber": "01 G 003 DZ",
@@ -265,7 +525,7 @@
     },
     "usr-guest-8c29d498": {
       "id": "usr-guest-8c29d498",
-      "fullName": "Гость dezagamiz",
+      "fullName": "Гость Veltrix",
       "phone": "+998 90 000 00 03",
       "carModel": "Chevrolet Cobalt (Гость)",
       "plateNumber": "01 G 003 DZ",
@@ -287,7 +547,7 @@
     },
     "usr-guest-2c491966": {
       "id": "usr-guest-2c491966",
-      "fullName": "Гость dezagamiz",
+      "fullName": "Гость Veltrix",
       "phone": "+998 90 000 00 03",
       "carModel": "Chevrolet Cobalt (Гость)",
       "plateNumber": "01 G 003 DZ",
@@ -309,7 +569,7 @@
     },
     "usr-guest-14bb5ea6": {
       "id": "usr-guest-14bb5ea6",
-      "fullName": "Гость dezagamiz",
+      "fullName": "Гость Veltrix",
       "phone": "+998 90 000 00 03",
       "carModel": "Chevrolet Cobalt (Гость)",
       "plateNumber": "01 G 003 DZ",
@@ -331,7 +591,7 @@
     },
     "usr-guest-042605cf": {
       "id": "usr-guest-042605cf",
-      "fullName": "Гость dezagamiz",
+      "fullName": "Гость Veltrix",
       "phone": "+998 90 000 00 03",
       "carModel": "Chevrolet Cobalt (Гость)",
       "plateNumber": "01 G 003 DZ",
@@ -353,7 +613,7 @@
     },
     "usr-guest-50f13ba8": {
       "id": "usr-guest-50f13ba8",
-      "fullName": "Гость dezagamiz",
+      "fullName": "Гость Veltrix",
       "phone": "+998 90 000 00 03",
       "carModel": "Chevrolet Cobalt (Гость)",
       "plateNumber": "01 G 003 DZ",
@@ -375,7 +635,7 @@
     },
     "usr-guest-8cc18e68": {
       "id": "usr-guest-8cc18e68",
-      "fullName": "Гость dezagamiz",
+      "fullName": "Гость Veltrix",
       "phone": "+998 90 000 00 03",
       "carModel": "Chevrolet Cobalt (Гость)",
       "plateNumber": "01 G 003 DZ",
@@ -397,7 +657,7 @@
     },
     "usr-guest-be1d6d21": {
       "id": "usr-guest-be1d6d21",
-      "fullName": "Гость dezagamiz",
+      "fullName": "Гость Veltrix",
       "phone": "+998 90 000 00 03",
       "carModel": "Chevrolet Cobalt (Гость)",
       "plateNumber": "01 G 003 DZ",
@@ -419,7 +679,7 @@
     },
     "usr-guest-e9666f0e": {
       "id": "usr-guest-e9666f0e",
-      "fullName": "Гость dezagamiz",
+      "fullName": "Гость Veltrix",
       "phone": "+998 90 000 00 03",
       "carModel": "Chevrolet Cobalt (Гость)",
       "plateNumber": "01 G 003 DZ",
@@ -441,7 +701,7 @@
     },
     "usr-guest-61ba131e": {
       "id": "usr-guest-61ba131e",
-      "fullName": "Гость dezagamiz",
+      "fullName": "Гость Veltrix",
       "phone": "+998 90 000 00 03",
       "carModel": "Chevrolet Cobalt (Гость)",
       "plateNumber": "01 G 003 DZ",
@@ -463,7 +723,7 @@
     },
     "usr-guest-925d4125": {
       "id": "usr-guest-925d4125",
-      "fullName": "Гость dezagamiz",
+      "fullName": "Гость Veltrix",
       "phone": "+998 90 000 00 03",
       "carModel": "Chevrolet Cobalt (Гость)",
       "plateNumber": "01 G 003 DZ",
@@ -485,7 +745,7 @@
     },
     "usr-guest-63d42ac0": {
       "id": "usr-guest-63d42ac0",
-      "fullName": "Гость dezagamiz",
+      "fullName": "Гость Veltrix",
       "phone": "+998 90 000 00 03",
       "carModel": "Chevrolet Cobalt (Гость)",
       "plateNumber": "01 G 003 DZ",
@@ -507,7 +767,7 @@
     },
     "usr-guest-b5619c0e": {
       "id": "usr-guest-b5619c0e",
-      "fullName": "Гость dezagamiz",
+      "fullName": "Гость Veltrix",
       "phone": "+998 90 000 00 03",
       "carModel": "Chevrolet Cobalt (Гость)",
       "plateNumber": "01 G 003 DZ",
@@ -529,7 +789,7 @@
     },
     "usr-guest-801680af": {
       "id": "usr-guest-801680af",
-      "fullName": "Гость dezagamiz",
+      "fullName": "Гость Veltrix",
       "phone": "+998 90 000 00 03",
       "carModel": "Chevrolet Cobalt (Гость)",
       "plateNumber": "01 G 003 DZ",
@@ -551,7 +811,7 @@
     },
     "usr-guest-626cf5e9": {
       "id": "usr-guest-626cf5e9",
-      "fullName": "Гость dezagamiz",
+      "fullName": "Гость Veltrix",
       "phone": "+998 90 000 00 03",
       "carModel": "Chevrolet Cobalt (Гость)",
       "plateNumber": "01 G 003 DZ",
@@ -570,6 +830,378 @@
         }
       ],
       "createdAt": "2026-11-20T08:43:53.089Z"
+    },
+    "usr-guest-e27c2fe4": {
+      "id": "usr-guest-e27c2fe4",
+      "fullName": "Гость Veltrix",
+      "phone": "+998 90 000 00 03",
+      "carModel": "Chevrolet Cobalt (Гость)",
+      "plateNumber": "01 G 003 DZ",
+      "preferredFuel": "metan",
+      "isRegistered": true,
+      "cards": [
+        {
+          "id": "card-guest-a37565",
+          "network": "Uzcard",
+          "maskedNumber": "8600 •••• •••• 0003",
+          "last4": "0003",
+          "expiry": "12/29",
+          "holderName": "GUEST GAZPAY",
+          "isDefault": true,
+          "addedAt": "2026-12-09T11:57:23.384Z"
+        }
+      ],
+      "createdAt": "2026-12-09T11:57:23.384Z"
+    },
+    "usr-guest-7fb4e8c8": {
+      "id": "usr-guest-7fb4e8c8",
+      "fullName": "Гость Veltrix",
+      "phone": "+998 90 000 00 03",
+      "carModel": "Chevrolet Cobalt (Гость)",
+      "plateNumber": "01 G 003 DZ",
+      "preferredFuel": "metan",
+      "isRegistered": true,
+      "cards": [
+        {
+          "id": "card-guest-d9d91e",
+          "network": "Uzcard",
+          "maskedNumber": "8600 •••• •••• 0003",
+          "last4": "0003",
+          "expiry": "12/29",
+          "holderName": "GUEST GAZPAY",
+          "isDefault": true,
+          "addedAt": "2026-12-09T11:58:33.984Z"
+        }
+      ],
+      "createdAt": "2026-12-09T11:58:33.984Z"
+    },
+    "usr-guest-8fcc8d83": {
+      "id": "usr-guest-8fcc8d83",
+      "fullName": "Гость Veltrix",
+      "phone": "+998 90 000 00 03",
+      "carModel": "Chevrolet Cobalt (Гость)",
+      "plateNumber": "01 G 003 DZ",
+      "preferredFuel": "metan",
+      "isRegistered": true,
+      "cards": [
+        {
+          "id": "card-guest-45cabf",
+          "network": "Uzcard",
+          "maskedNumber": "8600 •••• •••• 0003",
+          "last4": "0003",
+          "expiry": "12/29",
+          "holderName": "GUEST GAZPAY",
+          "isDefault": true,
+          "addedAt": "2026-12-09T11:59:14.663Z"
+        }
+      ],
+      "createdAt": "2026-12-09T11:59:14.663Z"
+    },
+    "usr-guest-70ffd334": {
+      "id": "usr-guest-70ffd334",
+      "fullName": "Гость Veltrix",
+      "phone": "+998 90 000 00 03",
+      "carModel": "Chevrolet Cobalt (Гость)",
+      "plateNumber": "01 G 003 DZ",
+      "preferredFuel": "metan",
+      "isRegistered": true,
+      "cards": [
+        {
+          "id": "card-guest-7a6740",
+          "network": "Uzcard",
+          "maskedNumber": "8600 •••• •••• 0003",
+          "last4": "0003",
+          "expiry": "12/29",
+          "holderName": "GUEST GAZPAY",
+          "isDefault": true,
+          "addedAt": "2026-12-09T11:59:55.704Z"
+        }
+      ],
+      "createdAt": "2026-12-09T11:59:55.704Z"
+    },
+    "usr-guest-d94777b1": {
+      "id": "usr-guest-d94777b1",
+      "fullName": "Гость Veltrix",
+      "phone": "+998 90 000 00 03",
+      "carModel": "Chevrolet Cobalt (Гость)",
+      "plateNumber": "01 G 003 DZ",
+      "preferredFuel": "metan",
+      "isRegistered": true,
+      "cards": [
+        {
+          "id": "card-guest-a1baff",
+          "network": "Uzcard",
+          "maskedNumber": "8600 •••• •••• 0003",
+          "last4": "0003",
+          "expiry": "12/29",
+          "holderName": "GUEST VELTRIX",
+          "isDefault": true,
+          "addedAt": "2026-12-10T05:03:50.897Z"
+        }
+      ],
+      "createdAt": "2026-12-10T05:03:50.897Z"
+    },
+    "usr-guest-aeb743e3": {
+      "id": "usr-guest-aeb743e3",
+      "fullName": "Гость Veltrix",
+      "phone": "+998 90 000 00 03",
+      "carModel": "Chevrolet Cobalt (Гость)",
+      "plateNumber": "01 G 003 DZ",
+      "preferredFuel": "metan",
+      "isRegistered": true,
+      "cards": [
+        {
+          "id": "card-guest-bc37d3",
+          "network": "Uzcard",
+          "maskedNumber": "8600 •••• •••• 0003",
+          "last4": "0003",
+          "expiry": "12/29",
+          "holderName": "GUEST VELTRIX",
+          "isDefault": true,
+          "addedAt": "2026-12-10T05:04:38.764Z"
+        }
+      ],
+      "createdAt": "2026-12-10T05:04:38.764Z"
+    },
+    "usr-guest-ab230268": {
+      "id": "usr-guest-ab230268",
+      "fullName": "Гость Veltrix",
+      "phone": "+998 90 000 00 03",
+      "carModel": "Chevrolet Cobalt (Гость)",
+      "plateNumber": "01 G 003 DZ",
+      "preferredFuel": "metan",
+      "isRegistered": true,
+      "cards": [
+        {
+          "id": "card-guest-7a9ba3",
+          "network": "Uzcard",
+          "maskedNumber": "8600 •••• •••• 0003",
+          "last4": "0003",
+          "expiry": "12/29",
+          "holderName": "GUEST VELTRIX",
+          "isDefault": true,
+          "addedAt": "2026-12-11T11:20:03.805Z"
+        }
+      ],
+      "createdAt": "2026-12-11T11:20:03.805Z",
+      "personalCard": {
+        "id": "dzc-9e3f0e01",
+        "cardNumber": "7788681511319097",
+        "maskedNumber": "7788 •••• •••• 9097",
+        "last4": "9097",
+        "holderName": "ГОСТЬ VELTRIX",
+        "expiry": "12/30",
+        "tier": "prime",
+        "style": "night",
+        "balanceUzs": 100000,
+        "bonusUzs": 0,
+        "cashbackRate": 0.05,
+        "isFrozen": false,
+        "carModel": "Chevrolet Cobalt (Гость)",
+        "plateNumber": "01 G 003 DZ",
+        "issuedAt": "2026-12-11T11:20:08.685Z",
+        "transactions": [
+          {
+            "id": "tx-1218a6b0",
+            "type": "issue_topup",
+            "amountUzs": 100000,
+            "balanceAfterUzs": 100000,
+            "description": "Стартовое пополнение при выпуске карты Veltrix",
+            "createdAt": "2026-12-11T11:20:08.685Z"
+          }
+        ]
+      }
+    },
+    "usr-guest-c71ac170": {
+      "id": "usr-guest-c71ac170",
+      "fullName": "Гость Veltrix",
+      "phone": "+998 90 000 00 03",
+      "carModel": "Chevrolet Cobalt (Гость)",
+      "plateNumber": "01 G 003 DZ",
+      "preferredFuel": "metan",
+      "isRegistered": true,
+      "cards": [
+        {
+          "id": "card-guest-4117d7",
+          "network": "Uzcard",
+          "maskedNumber": "8600 •••• •••• 0003",
+          "last4": "0003",
+          "expiry": "12/29",
+          "holderName": "GUEST VELTRIX",
+          "isDefault": true,
+          "addedAt": "2026-12-11T11:20:14.660Z"
+        }
+      ],
+      "createdAt": "2026-12-11T11:20:14.660Z"
+    },
+    "usr-guest-ff872ab3": {
+      "id": "usr-guest-ff872ab3",
+      "fullName": "Гость Veltrix",
+      "phone": "+998 90 000 00 03",
+      "carModel": "Chevrolet Cobalt (Гость)",
+      "plateNumber": "01 G 003 DZ",
+      "preferredFuel": "metan",
+      "isRegistered": true,
+      "cards": [
+        {
+          "id": "card-guest-a073ed",
+          "network": "Uzcard",
+          "maskedNumber": "8600 •••• •••• 0003",
+          "last4": "0003",
+          "expiry": "12/29",
+          "holderName": "GUEST VELTRIX",
+          "isDefault": true,
+          "addedAt": "2026-12-11T12:41:49.798Z"
+        }
+      ],
+      "createdAt": "2026-12-11T12:41:49.798Z"
+    },
+    "usr-guest-13d9d922": {
+      "id": "usr-guest-13d9d922",
+      "fullName": "Гость Veltrix",
+      "phone": "+998 90 000 00 03",
+      "carModel": "Chevrolet Cobalt (Гость)",
+      "plateNumber": "01 G 003 DZ",
+      "preferredFuel": "metan",
+      "isRegistered": true,
+      "cards": [
+        {
+          "id": "card-guest-8e573b",
+          "network": "Uzcard",
+          "maskedNumber": "8600 •••• •••• 0003",
+          "last4": "0003",
+          "expiry": "12/29",
+          "holderName": "GUEST VELTRIX",
+          "isDefault": true,
+          "addedAt": "2026-12-11T12:42:44.694Z"
+        }
+      ],
+      "createdAt": "2026-12-11T12:42:44.694Z",
+      "personalCard": {
+        "id": "dzc-e94d3ab4",
+        "cardNumber": "7788761566849626",
+        "maskedNumber": "7788 •••• •••• 9626",
+        "last4": "9626",
+        "holderName": "ГОСТЬ VELTRIX",
+        "expiry": "12/30",
+        "tier": "prime",
+        "style": "cobalt",
+        "balanceUzs": 100000,
+        "bonusUzs": 0,
+        "cashbackRate": 0.05,
+        "isFrozen": false,
+        "carModel": "Chevrolet Cobalt (Гость)",
+        "plateNumber": "01 G 003 DZ",
+        "issuedAt": "2026-12-11T12:42:50.064Z",
+        "transactions": [
+          {
+            "id": "tx-a3e09258",
+            "type": "issue_topup",
+            "amountUzs": 100000,
+            "balanceAfterUzs": 100000,
+            "description": "Стартовое пополнение при выпуске карты Veltrix",
+            "createdAt": "2026-12-11T12:42:50.064Z"
+          }
+        ]
+      }
+    },
+    "usr-guest-7e7a6650": {
+      "id": "usr-guest-7e7a6650",
+      "fullName": "Гость Veltrix",
+      "phone": "+998 90 000 00 03",
+      "carModel": "Chevrolet Cobalt (Гость)",
+      "plateNumber": "01 G 003 DZ",
+      "preferredFuel": "metan",
+      "isRegistered": true,
+      "cards": [
+        {
+          "id": "card-guest-20cba9",
+          "network": "Uzcard",
+          "maskedNumber": "8600 •••• •••• 0003",
+          "last4": "0003",
+          "expiry": "12/29",
+          "holderName": "GUEST VELTRIX",
+          "isDefault": true,
+          "addedAt": "2026-12-11T12:43:23.475Z"
+        }
+      ],
+      "createdAt": "2026-12-11T12:43:23.475Z",
+      "personalCard": {
+        "id": "dzc-1db550b2",
+        "cardNumber": "7788191547555300",
+        "maskedNumber": "7788 •••• •••• 5300",
+        "last4": "5300",
+        "holderName": "ГОСТЬ VELTRIX",
+        "expiry": "12/30",
+        "tier": "prime",
+        "style": "cobalt",
+        "balanceUzs": 100000,
+        "bonusUzs": 0,
+        "cashbackRate": 0.05,
+        "isFrozen": false,
+        "carModel": "Chevrolet Cobalt (Гость)",
+        "plateNumber": "01 G 003 DZ",
+        "issuedAt": "2026-12-11T12:43:29.424Z",
+        "transactions": [
+          {
+            "id": "tx-4197c61b",
+            "type": "issue_topup",
+            "amountUzs": 100000,
+            "balanceAfterUzs": 100000,
+            "description": "Стартовое пополнение при выпуске карты Veltrix",
+            "createdAt": "2026-12-11T12:43:29.424Z"
+          }
+        ]
+      }
+    },
+    "usr-guest-767c17c9": {
+      "id": "usr-guest-767c17c9",
+      "fullName": "Гость Veltrix",
+      "phone": "+998 90 000 00 03",
+      "carModel": "Chevrolet Cobalt (Гость)",
+      "plateNumber": "01 G 003 DZ",
+      "preferredFuel": "metan",
+      "isRegistered": true,
+      "cards": [
+        {
+          "id": "card-guest-c897d3",
+          "network": "Uzcard",
+          "maskedNumber": "8600 •••• •••• 0003",
+          "last4": "0003",
+          "expiry": "12/29",
+          "holderName": "GUEST VELTRIX",
+          "isDefault": true,
+          "addedAt": "2026-12-11T12:43:36.673Z"
+        }
+      ],
+      "createdAt": "2026-12-11T12:43:36.673Z",
+      "personalCard": {
+        "id": "dzc-aee28341",
+        "cardNumber": "7788597527272197",
+        "maskedNumber": "7788 •••• •••• 2197",
+        "last4": "2197",
+        "holderName": "ГОСТЬ VELTRIX",
+        "expiry": "12/30",
+        "tier": "prime",
+        "style": "cobalt",
+        "balanceUzs": 100000,
+        "bonusUzs": 0,
+        "cashbackRate": 0.05,
+        "isFrozen": false,
+        "carModel": "Chevrolet Cobalt (Гость)",
+        "plateNumber": "01 G 003 DZ",
+        "issuedAt": "2026-12-11T12:43:42.456Z",
+        "transactions": [
+          {
+            "id": "tx-53380e22",
+            "type": "issue_topup",
+            "amountUzs": 100000,
+            "balanceAfterUzs": 100000,
+            "description": "Стартовое пополнение при выпуске карты Veltrix",
+            "createdAt": "2026-12-11T12:43:42.456Z"
+          }
+        ]
+      }
     }
   },
   "sessions": {
@@ -671,7 +1303,55 @@
     "d4313c5c-1f5c-4de0-a2b2-bec75d01a168": "usr-demo-tashkent",
     "e34c1fb3-6c16-4106-a0a8-c5955efb93cf": "usr-demo-tashkent",
     "399a5e4b-c544-4800-91d0-0e5a34186027": "usr-demo-tashkent",
-    "6ae43975-9098-4670-ad0d-dd60d78be51a": "usr-demo-tashkent"
+    "6ae43975-9098-4670-ad0d-dd60d78be51a": "usr-demo-tashkent",
+    "2d0a6333-9f8d-4f36-bc55-42ab4b03ab87": "usr-demo-tashkent",
+    "8e04290c-f7c5-4571-8903-e16259bb6537": "usr-demo-tashkent",
+    "e576d326-4f2b-48ec-9792-c124f93fb12b": "usr-demo-tashkent",
+    "2757d936-b186-4a4f-8acd-2bb62ed7949f": "usr-demo-tashkent",
+    "56ad9f7d-0ba9-4e02-9bfe-1c4dd363cefe": "usr-demo-tashkent",
+    "f9adb20a-2020-4b5c-aefc-4e2a2685b561": "usr-demo-tashkent",
+    "11fb0fae-ef98-46ee-9b3c-269dc351f9af": "usr-demo-tashkent",
+    "34fba3d4-a07b-4a91-b448-6b7bca113050": "usr-demo-tashkent",
+    "4fe84f96-dfe7-4167-a161-3620c7c34472": "usr-demo-tashkent",
+    "8e3bb019-c47e-43c5-aaae-0f58b61ec616": "usr-demo-tashkent",
+    "9b486f0c-7c56-412d-8f42-21a18cc7adb6": "usr-demo-tashkent",
+    "77f0b5d2-3b82-4995-b386-12bb0cc49f50": "usr-demo-tashkent",
+    "cf7fa6ba-984a-49f9-89f7-d331bfa62d4f": "usr-demo-tashkent",
+    "b6558575-5386-48c7-8832-1c61918a179f": "usr-demo-tashkent",
+    "bf1fc645-82fc-4864-96bc-57e25450c5c3": "usr-demo-tashkent",
+    "368fd76b-779e-41cd-be72-2f36b6950d39": "usr-demo-tashkent",
+    "f348c672-0ca2-4667-a9f2-1405b89bfb37": "usr-demo-tashkent",
+    "8f8d2437-16f5-40f1-8c9f-f840621774dc": "usr-demo-tashkent",
+    "811488f2-ba46-4e95-b47f-2c578b14154c": "usr-demo-tashkent",
+    "a7170d9c-514f-4571-88e0-d8da9cd25935": "usr-demo-tashkent",
+    "d792fbdf-dd58-4225-b601-a6f980574e26": "usr-demo-tashkent",
+    "e7cc4892-e56f-4f94-b580-ea9e72d128fe": "usr-5c9399e7",
+    "8da69218-1ab1-49b0-b98f-0b177594770c": "usr-demo-tashkent",
+    "45f5093c-6d14-4235-be01-6a92de5e67d9": "usr-demo-tashkent",
+    "f305404d-faca-4ff5-8a66-e0a30577a34f": "usr-demo-tashkent",
+    "01d44b3c-2781-45d4-a1bc-cab9827740b9": "usr-demo-tashkent",
+    "63e2ef16-c149-4202-976c-3f3bf8be56de": "usr-demo-tashkent",
+    "65deb6ea-8087-43f2-8dd5-7b9986e8a9a8": "usr-demo-tashkent",
+    "929d93d3-080d-4bae-a0c5-99647fcfc3ec": "usr-demo-tashkent",
+    "8e5e4362-f9e8-4ff1-a0bf-9d20d23205eb": "usr-demo-tashkent",
+    "84e9e538-6967-4ad1-9443-8d1ca72e0803": "usr-demo-tashkent",
+    "e9e8922a-62f5-47c9-9509-b89d86499265": "usr-demo-tashkent",
+    "2558fa40-d286-4344-9bf6-2585099d9614": "usr-demo-tashkent",
+    "3bc7407e-9609-4711-b33d-c4d7327800f5": "usr-demo-tashkent",
+    "7c5af63e-079d-4b33-b060-5de5ff91414f": "usr-demo-tashkent",
+    "92b01842-96e3-49aa-b88f-5013990d297a": "usr-demo-tashkent",
+    "c2976a1a-28f5-46c1-bcb4-97d055b8e9cc": "usr-demo-tashkent",
+    "7e69471e-7f81-412c-9cb7-b79093c629c7": "usr-demo-tashkent",
+    "e2d3b578-9c0d-497c-8870-5bb49e6d940a": "usr-demo-tashkent",
+    "aeedfa55-5f93-4148-939b-5e2aefa995d7": "usr-demo-tashkent",
+    "656bc48d-2492-4b6b-9688-3a7aa53e3285": "usr-demo-tashkent",
+    "e53b1c51-869a-4812-9e50-7ef342590ec4": "usr-guest-e27c2fe4",
+    "4781f2a5-07af-4ac5-a39f-02864b5839d4": "usr-guest-ab230268",
+    "bf10212f-536c-4219-9342-6eb2e8cae4ef": "usr-guest-c71ac170",
+    "d6a06d02-a15d-487e-beef-84c23a6bea33": "usr-guest-ff872ab3",
+    "ca7d1b06-39f9-4afc-8bd5-4ee925ef1585": "usr-guest-13d9d922",
+    "9a4f85cb-096d-4ce5-b5b8-dabdb4ac7180": "usr-guest-7e7a6650",
+    "8872cd89-ffd6-460b-aecf-dab250ce6408": "usr-guest-767c17c9"
   },
   "creatorSessions": {
     "c453c5e3-e251-4cf9-b424-bbd4a3a2f95c": "admin",
@@ -682,7 +1362,40 @@
     "bbad946b-5fc2-4043-80d0-41f2dd59971f": "admin",
     "c3e0906a-c889-4001-8b76-5a67ebea1464": "admin",
     "4c1833a4-8c84-4155-bced-6859443c33ad": "admin",
-    "399a5e4b-c544-4800-91d0-0e5a34186027": "driver"
+    "399a5e4b-c544-4800-91d0-0e5a34186027": "driver",
+    "0534eb47-6155-42b7-9df1-7f7954229fd1": "admin",
+    "db288dc2-97f3-4559-aec0-4e400a757403": "admin",
+    "56380332-1a46-4d7b-8da6-c7f58bdc6f6b": "admin",
+    "9b486f0c-7c56-412d-8f42-21a18cc7adb6": "driver",
+    "bf1fc645-82fc-4864-96bc-57e25450c5c3": "driver",
+    "be213904-8365-4bf4-a95b-e10b0e39fcb8": "admin",
+    "b365177d-9ae4-4d24-9f75-326556a063d7": "admin",
+    "c78b4fe5-5c63-403d-a17b-eec15b17d44b": "admin",
+    "5e294317-8b14-4b5c-b80c-913567e940a4": "admin",
+    "45f5093c-6d14-4235-be01-6a92de5e67d9": "driver",
+    "97946f19-b316-44ce-9c64-c866639fa22a": "admin",
+    "e3f9a1da-3dd1-489f-aaaa-5e2175ac835e": "admin",
+    "cd63077e-bb74-4b93-bb6f-b793bc036331": "admin",
+    "e7cf46a5-dddc-4526-9be2-e9ab8495ba3b": "admin",
+    "989f6f89-c1a5-4b35-9029-eaf1015cf0e4": "admin",
+    "f431fd4b-3973-4e1e-afdf-0b2d264b8a6d": "admin",
+    "efea01d4-62a7-4a39-9195-aa6586b2a4b4": "admin",
+    "659677a0-0ae7-46cd-9682-a1575bfe3b38": "admin"
+  },
+  "creatorAdminProfiles": {
+    "be213904-8365-4bf4-a95b-e10b0e39fcb8": "admin",
+    "b365177d-9ae4-4d24-9f75-326556a063d7": "boss",
+    "c78b4fe5-5c63-403d-a17b-eec15b17d44b": "admin",
+    "5e294317-8b14-4b5c-b80c-913567e940a4": "moderator",
+    "45f5093c-6d14-4235-be01-6a92de5e67d9": "boss",
+    "97946f19-b316-44ce-9c64-c866639fa22a": "moderator",
+    "e3f9a1da-3dd1-489f-aaaa-5e2175ac835e": "moderator",
+    "cd63077e-bb74-4b93-bb6f-b793bc036331": "moderator",
+    "e7cf46a5-dddc-4526-9be2-e9ab8495ba3b": "boss",
+    "989f6f89-c1a5-4b35-9029-eaf1015cf0e4": "boss",
+    "f431fd4b-3973-4e1e-afdf-0b2d264b8a6d": "boss",
+    "efea01d4-62a7-4a39-9195-aa6586b2a4b4": "boss",
+    "659677a0-0ae7-46cd-9682-a1575bfe3b38": "boss"
   },
   "guests": {
     "gst-e5c77786-b8fa-4eeb-a48f-4fe52cb87325": {
@@ -838,6 +1551,90 @@
       "startedAt": "2026-11-20T08:43:53.089Z",
       "expiresAt": "2026-11-23T08:43:53.089Z",
       "userId": "usr-guest-626cf5e9"
+    },
+    "gst-88b5d1bd-081e-4614-9fde-72bef314d791": {
+      "id": "gst-17d55a8b",
+      "deviceToken": "gst-88b5d1bd-081e-4614-9fde-72bef314d791",
+      "startedAt": "2026-12-09T11:57:23.384Z",
+      "expiresAt": "2026-12-12T11:57:23.384Z",
+      "userId": "usr-guest-e27c2fe4"
+    },
+    "gst-49f59318-2009-4953-85c2-849ab55e0a3a": {
+      "id": "gst-6a6cb841",
+      "deviceToken": "gst-49f59318-2009-4953-85c2-849ab55e0a3a",
+      "startedAt": "2026-12-09T11:58:33.984Z",
+      "expiresAt": "2026-12-12T11:58:33.984Z",
+      "userId": "usr-guest-7fb4e8c8"
+    },
+    "gst-ef7e0678-b4ac-4fa7-a112-b44fe41e4781": {
+      "id": "gst-3bbe8db5",
+      "deviceToken": "gst-ef7e0678-b4ac-4fa7-a112-b44fe41e4781",
+      "startedAt": "2026-12-09T11:59:14.663Z",
+      "expiresAt": "2026-12-12T11:59:14.663Z",
+      "userId": "usr-guest-8fcc8d83"
+    },
+    "gst-e5d69894-04b9-4b3c-b7dc-a8dfef0aab0c": {
+      "id": "gst-4a95e227",
+      "deviceToken": "gst-e5d69894-04b9-4b3c-b7dc-a8dfef0aab0c",
+      "startedAt": "2026-12-09T11:59:55.704Z",
+      "expiresAt": "2026-12-12T11:59:55.704Z",
+      "userId": "usr-guest-70ffd334"
+    },
+    "gst-0196aa4e-bbc3-46c8-b757-d0e0e77c52d1": {
+      "id": "gst-4a4dc960",
+      "deviceToken": "gst-0196aa4e-bbc3-46c8-b757-d0e0e77c52d1",
+      "startedAt": "2026-12-10T05:03:50.897Z",
+      "expiresAt": "2026-12-13T05:03:50.897Z",
+      "userId": "usr-guest-d94777b1"
+    },
+    "gst-5578ee21-2cdb-4ebd-9229-ecf62955e70d": {
+      "id": "gst-d747c9fa",
+      "deviceToken": "gst-5578ee21-2cdb-4ebd-9229-ecf62955e70d",
+      "startedAt": "2026-12-10T05:04:38.764Z",
+      "expiresAt": "2026-12-13T05:04:38.764Z",
+      "userId": "usr-guest-aeb743e3"
+    },
+    "gst-568961c7-fef5-487b-af0f-9e59607f056d": {
+      "id": "gst-5c2d58b3",
+      "deviceToken": "gst-568961c7-fef5-487b-af0f-9e59607f056d",
+      "startedAt": "2026-12-11T11:20:03.805Z",
+      "expiresAt": "2026-12-14T11:20:03.805Z",
+      "userId": "usr-guest-ab230268"
+    },
+    "gst-56319f8e-66f1-49f2-afe0-f673d7bbdc42": {
+      "id": "gst-56536574",
+      "deviceToken": "gst-56319f8e-66f1-49f2-afe0-f673d7bbdc42",
+      "startedAt": "2026-12-11T11:20:14.660Z",
+      "expiresAt": "2026-12-14T11:20:14.660Z",
+      "userId": "usr-guest-c71ac170"
+    },
+    "gst-b365c306-0736-4c2d-9575-6d40341f6bfd": {
+      "id": "gst-65accbec",
+      "deviceToken": "gst-b365c306-0736-4c2d-9575-6d40341f6bfd",
+      "startedAt": "2026-12-11T12:41:49.798Z",
+      "expiresAt": "2026-12-14T12:41:49.798Z",
+      "userId": "usr-guest-ff872ab3"
+    },
+    "gst-d3897b38-80f5-4cf7-aa7a-11c502e817ae": {
+      "id": "gst-5ada4f47",
+      "deviceToken": "gst-d3897b38-80f5-4cf7-aa7a-11c502e817ae",
+      "startedAt": "2026-12-11T12:42:44.694Z",
+      "expiresAt": "2026-12-14T12:42:44.694Z",
+      "userId": "usr-guest-13d9d922"
+    },
+    "gst-697c2984-6f29-44c0-9d18-b81a5a486d5d": {
+      "id": "gst-ed3dbc4b",
+      "deviceToken": "gst-697c2984-6f29-44c0-9d18-b81a5a486d5d",
+      "startedAt": "2026-12-11T12:43:23.475Z",
+      "expiresAt": "2026-12-14T12:43:23.475Z",
+      "userId": "usr-guest-7e7a6650"
+    },
+    "gst-3d91fbe3-32b5-4f11-bc1a-c86fcaa3880c": {
+      "id": "gst-3ceda34a",
+      "deviceToken": "gst-3d91fbe3-32b5-4f11-bc1a-c86fcaa3880c",
+      "startedAt": "2026-12-11T12:43:36.673Z",
+      "expiresAt": "2026-12-14T12:43:36.673Z",
+      "userId": "usr-guest-767c17c9"
     }
   },
   "guestSessions": {
@@ -862,7 +1659,14 @@
     "42bcd85b-1a1f-48a7-a647-7d6969bc018a": "gst-2b7da227-4c1b-4aef-bdee-3330f93b7617",
     "a87308b8-0631-4d64-bdf1-ea316ded9913": "gst-d3de4809-4640-4dc7-8857-05a899041350",
     "785377a6-ed88-470e-9e21-4c91e7bbd9f7": "gst-600e6947-7479-4886-a388-02df5fedc333",
-    "84c1affb-7d79-4335-9dd1-0f0d999e8e0a": "smoke-test-token"
+    "84c1affb-7d79-4335-9dd1-0f0d999e8e0a": "smoke-test-token",
+    "e53b1c51-869a-4812-9e50-7ef342590ec4": "gst-88b5d1bd-081e-4614-9fde-72bef314d791",
+    "4781f2a5-07af-4ac5-a39f-02864b5839d4": "gst-568961c7-fef5-487b-af0f-9e59607f056d",
+    "bf10212f-536c-4219-9342-6eb2e8cae4ef": "gst-56319f8e-66f1-49f2-afe0-f673d7bbdc42",
+    "d6a06d02-a15d-487e-beef-84c23a6bea33": "gst-b365c306-0736-4c2d-9575-6d40341f6bfd",
+    "ca7d1b06-39f9-4afc-8bd5-4ee925ef1585": "gst-d3897b38-80f5-4cf7-aa7a-11c502e817ae",
+    "9a4f85cb-096d-4ce5-b5b8-dabdb4ac7180": "gst-697c2984-6f29-44c0-9d18-b81a5a486d5d",
+    "8872cd89-ffd6-460b-aecf-dab250ce6408": "gst-3d91fbe3-32b5-4f11-bc1a-c86fcaa3880c"
   },
   "stationOverrides": {},
   "orders": [
@@ -871,7 +1675,7 @@
       "receiptCode": "DZ-836995",
       "userId": "usr-5c9399e7",
       "stationId": "st-tashkent-chilonzor",
-      "stationName": "dezagamiz АГНКС Чиланзар-14",
+      "stationName": "Veltrix АГНКС Чиланзар-14",
       "stationAddress": "ул. Бунёдкор, 42, Чиланзарский р-н",
       "city": "Ташкент",
       "bayNumber": 1,
@@ -905,7 +1709,7 @@
       "receiptCode": "DZ-482910",
       "userId": "usr-demo-tashkent",
       "stationId": "st-tashkent-chilonzor",
-      "stationName": "dezagamiz АГНКС Чиланзар-14",
+      "stationName": "Veltrix АГНКС Чиланзар-14",
       "stationAddress": "ул. Бунёдкор, 42, Чиланзарский р-н",
       "city": "Ташкент",
       "bayNumber": 2,
@@ -940,7 +1744,7 @@
       "receiptCode": "DZ-496656",
       "userId": "usr-demo-tashkent",
       "stationId": "st-fergana-ring",
-      "stationName": "dezagamiz Фергана Кольцо",
+      "stationName": "Veltrix Фергана Кольцо",
       "stationAddress": "Малая кольцевая дорога, 12, Фергана",
       "city": "Фергана",
       "bayNumber": 1,
@@ -974,7 +1778,7 @@
       "receiptCode": "DZ-763739",
       "userId": "usr-demo-tashkent",
       "stationId": "st-tashkent-chilonzor",
-      "stationName": "dezagamiz АГНКС Чиланзар-14",
+      "stationName": "Veltrix АГНКС Чиланзар-14",
       "stationAddress": "ул. Бунёдкор, 42, Чиланзарский р-н",
       "city": "Ташкент",
       "bayNumber": 1,
@@ -987,7 +1791,7 @@
       "dispensedVolume": 11.24,
       "cardId": "dzc-89eac683",
       "cardMasked": "7788 •••• •••• 8544",
-      "cardNetwork": "dezagamiz",
+      "cardNetwork": "Veltrix",
       "cashbackUzs": 5000,
       "carModel": "BYD Song Plus",
       "plateNumber": "01 B 909 AA",
@@ -1009,7 +1813,7 @@
       "receiptCode": "DZ-230515",
       "userId": "usr-demo-tashkent",
       "stationId": "st-tashkent-chilonzor",
-      "stationName": "dezagamiz АГНКС Чиланзар-14",
+      "stationName": "Veltrix АГНКС Чиланзар-14",
       "stationAddress": "ул. Бунёдкор, 42, Чиланзарский р-н",
       "city": "Ташкент",
       "bayNumber": 1,
@@ -1019,7 +1823,7 @@
       "pricePerUnit": 8900,
       "amountUzs": 100000,
       "targetVolume": 11.24,
-      "dispensedVolume": 0,
+      "dispensedVolume": 11.24,
       "cardId": "card-demo-uzcard",
       "cardMasked": "8600 •••• •••• 5676",
       "cardNetwork": "Uzcard",
@@ -1032,47 +1836,1047 @@
         "rating": 5,
         "shiftBadge": "Смена А · Старший оператор"
       },
-      "stage": "paid",
-      "etaSeconds": 4,
+      "stage": "completed",
+      "etaSeconds": 0,
       "createdAt": "2026-11-20T09:07:46.597Z",
-      "updatedAt": "2026-11-20T09:07:46.597Z"
+      "updatedAt": "2026-11-24T06:37:26.407Z",
+      "completedAt": "2026-11-24T06:37:26.407Z"
+    },
+    {
+      "id": "ord-eb134e4c",
+      "receiptCode": "DZ-301231",
+      "userId": "usr-demo-tashkent",
+      "stationId": "st-tashkent-chilonzor",
+      "stationName": "Veltrix АГНКС Чиланзар-14",
+      "stationAddress": "ул. Бунёдкор, 42, Чиланзарский р-н",
+      "city": "Ташкент",
+      "bayNumber": 1,
+      "fuelCode": "propan",
+      "fuelLabel": "Пропан (LPG)",
+      "unit": "л",
+      "pricePerUnit": 8900,
+      "amountUzs": 100000,
+      "targetVolume": 11.24,
+      "dispensedVolume": 11.24,
+      "cardId": "dzc-a24e1383",
+      "cardMasked": "7788 •••• •••• 4543",
+      "cardNetwork": "Veltrix",
+      "cashbackUzs": 5000,
+      "carModel": "Chevrolet Lacetti",
+      "plateNumber": "01 A 888 AA",
+      "attendant": {
+        "id": "att-2",
+        "name": "Джамшид Усманов",
+        "experienceYears": 6,
+        "rating": 5,
+        "shiftBadge": "Смена А · Старший оператор"
+      },
+      "stage": "completed",
+      "etaSeconds": 0,
+      "createdAt": "2026-11-24T06:42:40.592Z",
+      "updatedAt": "2026-11-24T06:43:16.933Z",
+      "completedAt": "2026-11-24T06:43:16.933Z"
+    },
+    {
+      "id": "ord-cd43dd28",
+      "receiptCode": "DZ-983087",
+      "userId": "usr-demo-tashkent",
+      "stationId": "st-tashkent-chilonzor",
+      "stationName": "Veltrix АГНКС Чиланзар-14",
+      "stationAddress": "ул. Бунёдкор, 42, Чиланзарский р-н",
+      "city": "Ташкент",
+      "bayNumber": 1,
+      "fuelCode": "metan",
+      "fuelLabel": "Метан (CNG)",
+      "unit": "м³",
+      "pricePerUnit": 5750,
+      "amountUzs": 100000,
+      "targetVolume": 17.39,
+      "dispensedVolume": 17.39,
+      "cardId": "dzc-a24e1383",
+      "cardMasked": "7788 •••• •••• 4543",
+      "cardNetwork": "Veltrix",
+      "cashbackUzs": 5000,
+      "carModel": "Chevrolet Lacetti",
+      "plateNumber": "01 A 888 AA",
+      "attendant": {
+        "id": "att-2",
+        "name": "Джамшид Усманов",
+        "experienceYears": 6,
+        "rating": 5,
+        "shiftBadge": "Смена А · Старший оператор"
+      },
+      "stage": "completed",
+      "etaSeconds": 0,
+      "createdAt": "2026-11-24T06:43:23.946Z",
+      "updatedAt": "2026-11-24T06:43:25.227Z",
+      "completedAt": "2026-11-24T06:43:25.227Z"
+    },
+    {
+      "id": "ord-531dd89d",
+      "receiptCode": "DZ-389886",
+      "userId": "usr-demo-tashkent",
+      "stationId": "st-tashkent-chilonzor",
+      "stationName": "Veltrix АГНКС Чиланзар-14",
+      "stationAddress": "ул. Бунёдкор, 42, Чиланзарский р-н",
+      "city": "Ташкент",
+      "bayNumber": 1,
+      "fuelCode": "propan",
+      "fuelLabel": "Пропан (LPG)",
+      "unit": "л",
+      "pricePerUnit": 8900,
+      "amountUzs": 50000,
+      "targetVolume": 5.62,
+      "dispensedVolume": 5.62,
+      "cardId": "dzc-a24e1383",
+      "cardMasked": "7788 •••• •••• 4543",
+      "cardNetwork": "Veltrix",
+      "cashbackUzs": 2500,
+      "carModel": "Chevrolet Lacetti",
+      "plateNumber": "01 A 888 AA",
+      "attendant": {
+        "id": "att-2",
+        "name": "Джамшид Усманов",
+        "experienceYears": 6,
+        "rating": 5,
+        "shiftBadge": "Смена А · Старший оператор"
+      },
+      "stage": "completed",
+      "etaSeconds": 0,
+      "createdAt": "2026-11-24T06:44:21.200Z",
+      "updatedAt": "2026-11-24T06:44:22.243Z",
+      "completedAt": "2026-11-24T06:44:22.243Z"
+    },
+    {
+      "id": "ord-6687952d",
+      "receiptCode": "DZ-659582",
+      "userId": "usr-demo-tashkent",
+      "stationId": "st-tashkent-chilonzor",
+      "stationName": "Veltrix АГНКС Чиланзар-14",
+      "stationAddress": "ул. Бунёдкор, 42, Чиланзарский р-н",
+      "city": "Ташкент",
+      "bayNumber": 1,
+      "fuelCode": "metan",
+      "fuelLabel": "Метан (CNG)",
+      "unit": "м³",
+      "pricePerUnit": 5750,
+      "amountUzs": 50000,
+      "targetVolume": 8.7,
+      "dispensedVolume": 8.7,
+      "cardId": "dzc-a24e1383",
+      "cardMasked": "7788 •••• •••• 4543",
+      "cardNetwork": "Veltrix",
+      "cashbackUzs": 2500,
+      "carModel": "Chevrolet Lacetti",
+      "plateNumber": "01 A 888 AA",
+      "attendant": {
+        "id": "att-2",
+        "name": "Джамшид Усманов",
+        "experienceYears": 6,
+        "rating": 5,
+        "shiftBadge": "Смена А · Старший оператор"
+      },
+      "stage": "completed",
+      "etaSeconds": 0,
+      "createdAt": "2026-11-24T06:45:26.780Z",
+      "updatedAt": "2026-11-24T06:45:27.741Z",
+      "completedAt": "2026-11-24T06:45:27.741Z"
+    },
+    {
+      "id": "ord-84484f41",
+      "receiptCode": "DZ-901182",
+      "userId": "usr-demo-tashkent",
+      "stationId": "st-tashkent-chilonzor",
+      "stationName": "Veltrix АГНКС Чиланзар-14",
+      "stationAddress": "ул. Бунёдкор, 42, Чиланзарский р-н",
+      "city": "Ташкент",
+      "bayNumber": 1,
+      "fuelCode": "propan",
+      "fuelLabel": "Пропан (LPG)",
+      "unit": "л",
+      "pricePerUnit": 8900,
+      "amountUzs": 50000,
+      "targetVolume": 5.62,
+      "dispensedVolume": 5.62,
+      "cardId": "dzc-a24e1383",
+      "cardMasked": "7788 •••• •••• 4543",
+      "cardNetwork": "Veltrix",
+      "cashbackUzs": 2500,
+      "carModel": "Chevrolet Lacetti",
+      "plateNumber": "01 A 888 AA",
+      "attendant": {
+        "id": "att-2",
+        "name": "Джамшид Усманов",
+        "experienceYears": 6,
+        "rating": 5,
+        "shiftBadge": "Смена А · Старший оператор"
+      },
+      "stage": "completed",
+      "etaSeconds": 0,
+      "createdAt": "2026-11-24T06:46:12.760Z",
+      "updatedAt": "2026-11-24T06:46:13.707Z",
+      "completedAt": "2026-11-24T06:46:13.707Z"
+    },
+    {
+      "id": "ord-53162b62",
+      "receiptCode": "DZ-368148",
+      "userId": "usr-demo-tashkent",
+      "stationId": "st-tashkent-chilonzor",
+      "stationName": "Veltrix АГНКС Чиланзар-14",
+      "stationAddress": "ул. Бунёдкор, 42, Чиланзарский р-н",
+      "city": "Ташкент",
+      "bayNumber": 1,
+      "fuelCode": "metan",
+      "fuelLabel": "Метан (CNG)",
+      "unit": "м³",
+      "pricePerUnit": 5750,
+      "amountUzs": 50000,
+      "targetVolume": 8.7,
+      "dispensedVolume": 8.7,
+      "cardId": "dzc-a24e1383",
+      "cardMasked": "7788 •••• •••• 4543",
+      "cardNetwork": "Veltrix",
+      "cashbackUzs": 2500,
+      "carModel": "Chevrolet Lacetti",
+      "plateNumber": "01 A 888 AA",
+      "attendant": {
+        "id": "att-2",
+        "name": "Джамшид Усманов",
+        "experienceYears": 6,
+        "rating": 5,
+        "shiftBadge": "Смена А · Старший оператор"
+      },
+      "stage": "completed",
+      "etaSeconds": 0,
+      "createdAt": "2026-11-24T06:46:51.338Z",
+      "updatedAt": "2026-11-24T06:46:52.219Z",
+      "completedAt": "2026-11-24T06:46:52.219Z"
+    },
+    {
+      "id": "ord-b5598c91",
+      "receiptCode": "DZ-708736",
+      "userId": "usr-demo-tashkent",
+      "stationId": "st-tashkent-chilonzor",
+      "stationName": "Veltrix АГНКС Чиланзар-14",
+      "stationAddress": "ул. Бунёдкор, 42, Чиланзарский р-н",
+      "city": "Ташкент",
+      "bayNumber": 1,
+      "fuelCode": "propan",
+      "fuelLabel": "Пропан (LPG)",
+      "unit": "л",
+      "pricePerUnit": 8900,
+      "amountUzs": 50000,
+      "targetVolume": 5.62,
+      "dispensedVolume": 5.62,
+      "cardId": "dzc-a24e1383",
+      "cardMasked": "7788 •••• •••• 4543",
+      "cardNetwork": "Veltrix",
+      "cashbackUzs": 2500,
+      "carModel": "Chevrolet Lacetti",
+      "plateNumber": "01 A 888 AA",
+      "attendant": {
+        "id": "att-2",
+        "name": "Джамшид Усманов",
+        "experienceYears": 6,
+        "rating": 5,
+        "shiftBadge": "Смена А · Старший оператор"
+      },
+      "stage": "completed",
+      "etaSeconds": 0,
+      "createdAt": "2026-11-24T06:48:19.639Z",
+      "updatedAt": "2026-11-24T06:48:20.566Z",
+      "completedAt": "2026-11-24T06:48:20.566Z"
+    },
+    {
+      "id": "ord-20e16a55",
+      "receiptCode": "DZ-832834",
+      "userId": "usr-demo-tashkent",
+      "stationId": "st-tashkent-chilonzor",
+      "stationName": "Veltrix АГНКС Чиланзар-14",
+      "stationAddress": "ул. Бунёдкор, 42, Чиланзарский р-н",
+      "city": "Ташкент",
+      "bayNumber": 1,
+      "fuelCode": "metan",
+      "fuelLabel": "Метан (CNG)",
+      "unit": "м³",
+      "pricePerUnit": 5750,
+      "amountUzs": 50000,
+      "targetVolume": 8.7,
+      "dispensedVolume": 8.7,
+      "cardId": "dzc-a24e1383",
+      "cardMasked": "7788 •••• •••• 4543",
+      "cardNetwork": "Veltrix",
+      "cashbackUzs": 2500,
+      "carModel": "Chevrolet Lacetti",
+      "plateNumber": "01 A 888 AA",
+      "attendant": {
+        "id": "att-2",
+        "name": "Джамшид Усманов",
+        "experienceYears": 6,
+        "rating": 5,
+        "shiftBadge": "Смена А · Старший оператор"
+      },
+      "stage": "completed",
+      "etaSeconds": 0,
+      "createdAt": "2026-11-24T06:50:11.903Z",
+      "updatedAt": "2026-11-24T06:50:12.826Z",
+      "completedAt": "2026-11-24T06:50:12.826Z"
+    },
+    {
+      "id": "ord-a49ae7b1",
+      "receiptCode": "DZ-759275",
+      "userId": "usr-demo-tashkent",
+      "stationId": "st-tashkent-chilonzor",
+      "stationName": "Veltrix АГНКС Чиланзар-14",
+      "stationAddress": "ул. Бунёдкор, 42, Чиланзарский р-н",
+      "city": "Ташкент",
+      "bayNumber": 1,
+      "fuelCode": "metan",
+      "fuelLabel": "Метан (CNG)",
+      "unit": "м³",
+      "pricePerUnit": 5750,
+      "amountUzs": 250000,
+      "targetVolume": 43.48,
+      "dispensedVolume": 43.48,
+      "cardId": "card-demo-uzcard",
+      "cardMasked": "8600 •••• •••• 5676",
+      "cardNetwork": "Uzcard",
+      "carModel": "Chevrolet Lacetti",
+      "plateNumber": "01 A 888 AA",
+      "attendant": {
+        "id": "att-2",
+        "name": "Джамшид Усманов",
+        "experienceYears": 6,
+        "rating": 5,
+        "shiftBadge": "Смена А · Старший оператор"
+      },
+      "stage": "completed",
+      "etaSeconds": 0,
+      "createdAt": "2026-11-25T02:43:49.628Z",
+      "updatedAt": "2026-11-25T02:44:03.685Z",
+      "completedAt": "2026-11-25T02:44:03.685Z"
+    },
+    {
+      "id": "ord-68875c1c",
+      "receiptCode": "DZ-131618",
+      "userId": "usr-demo-tashkent",
+      "stationId": "st-tashkent-chilonzor",
+      "stationName": "Veltrix АГНКС Чиланзар-14",
+      "stationAddress": "ул. Бунёдкор, 42, Чиланзарский р-н",
+      "city": "Ташкент",
+      "bayNumber": 1,
+      "fuelCode": "metan",
+      "fuelLabel": "Метан (CNG)",
+      "unit": "м³",
+      "pricePerUnit": 5750,
+      "amountUzs": 250000,
+      "targetVolume": 43.48,
+      "dispensedVolume": 43.48,
+      "cardId": "card-demo-uzcard",
+      "cardMasked": "8600 •••• •••• 5676",
+      "cardNetwork": "Uzcard",
+      "carModel": "Chevrolet Lacetti",
+      "plateNumber": "01 A 888 AA",
+      "attendant": {
+        "id": "att-2",
+        "name": "Джамшид Усманов",
+        "experienceYears": 6,
+        "rating": 5,
+        "shiftBadge": "Смена А · Старший оператор"
+      },
+      "stage": "completed",
+      "etaSeconds": 0,
+      "createdAt": "2026-11-25T02:45:05.787Z",
+      "updatedAt": "2026-11-25T02:45:19.772Z",
+      "completedAt": "2026-11-25T02:45:19.772Z"
+    },
+    {
+      "id": "ord-6a62204b",
+      "receiptCode": "DZ-423952",
+      "userId": "usr-demo-tashkent",
+      "stationId": "st-tashkent-chilonzor",
+      "stationName": "Veltrix АГНКС Чиланзар-14",
+      "stationAddress": "ул. Бунёдкор, 42, Чиланзарский р-н",
+      "city": "Ташкент",
+      "bayNumber": 1,
+      "fuelCode": "metan",
+      "fuelLabel": "Метан (CNG)",
+      "unit": "м³",
+      "pricePerUnit": 5750,
+      "amountUzs": 250000,
+      "targetVolume": 43.48,
+      "dispensedVolume": 43.48,
+      "cardId": "card-demo-uzcard",
+      "cardMasked": "8600 •••• •••• 5676",
+      "cardNetwork": "Uzcard",
+      "carModel": "Chevrolet Lacetti",
+      "plateNumber": "01 A 888 AA",
+      "attendant": {
+        "id": "att-2",
+        "name": "Джамшид Усманов",
+        "experienceYears": 6,
+        "rating": 5,
+        "shiftBadge": "Смена А · Старший оператор"
+      },
+      "stage": "completed",
+      "etaSeconds": 0,
+      "createdAt": "2026-11-25T02:46:18.631Z",
+      "updatedAt": "2026-11-25T02:46:32.608Z",
+      "completedAt": "2026-11-25T02:46:32.608Z"
+    },
+    {
+      "id": "ord-37293a28",
+      "receiptCode": "DZ-872644",
+      "userId": "usr-demo-tashkent",
+      "stationId": "st-tashkent-chilonzor",
+      "stationName": "Veltrix АГНКС Чиланзар-14",
+      "stationAddress": "ул. Бунёдкор, 42, Чиланзарский р-н",
+      "city": "Ташкент",
+      "bayNumber": 1,
+      "fuelCode": "metan",
+      "fuelLabel": "Метан (CNG)",
+      "unit": "м³",
+      "pricePerUnit": 5750,
+      "amountUzs": 250000,
+      "targetVolume": 43.48,
+      "dispensedVolume": 43.48,
+      "cardId": "card-demo-uzcard",
+      "cardMasked": "8600 •••• •••• 5676",
+      "cardNetwork": "Uzcard",
+      "carModel": "Chevrolet Lacetti",
+      "plateNumber": "01 A 888 AA",
+      "attendant": {
+        "id": "att-2",
+        "name": "Джамшид Усманов",
+        "experienceYears": 6,
+        "rating": 5,
+        "shiftBadge": "Смена А · Старший оператор"
+      },
+      "stage": "completed",
+      "etaSeconds": 0,
+      "createdAt": "2026-11-25T02:47:14.864Z",
+      "updatedAt": "2026-11-25T02:47:28.920Z",
+      "completedAt": "2026-11-25T02:47:28.920Z"
+    },
+    {
+      "id": "ord-92a8e389",
+      "receiptCode": "DZ-952135",
+      "userId": "usr-demo-tashkent",
+      "stationId": "st-tashkent-chilonzor",
+      "stationName": "Veltrix АГНКС Чиланзар-14",
+      "stationAddress": "ул. Бунёдкор, 42, Чиланзарский р-н",
+      "city": "Ташкент",
+      "bayNumber": 1,
+      "fuelCode": "propan",
+      "fuelLabel": "Пропан (LPG)",
+      "unit": "л",
+      "pricePerUnit": 8900,
+      "amountUzs": 445000,
+      "targetVolume": 50,
+      "dispensedVolume": 50,
+      "cardId": "card-demo-uzcard",
+      "cardMasked": "8600 •••• •••• 5676",
+      "cardNetwork": "Uzcard",
+      "carModel": "Chevrolet Lacetti",
+      "plateNumber": "01 A 888 AA",
+      "attendant": {
+        "id": "att-2",
+        "name": "Джамшид Усманов",
+        "experienceYears": 6,
+        "rating": 5,
+        "shiftBadge": "Смена А · Старший оператор"
+      },
+      "stage": "completed",
+      "etaSeconds": 0,
+      "createdAt": "2026-11-28T03:38:32.336Z",
+      "updatedAt": "2026-11-28T03:38:47.718Z",
+      "completedAt": "2026-11-28T03:38:47.718Z"
+    },
+    {
+      "id": "ord-566d98af",
+      "receiptCode": "DZ-557708",
+      "userId": "usr-demo-tashkent",
+      "stationId": "st-tashkent-chilonzor",
+      "stationName": "Veltrix АГНКС Чиланзар-14",
+      "stationAddress": "ул. Бунёдкор, 42, Чиланзарский р-н",
+      "city": "Ташкент",
+      "bayNumber": 4,
+      "fuelCode": "metan",
+      "fuelLabel": "Метан (CNG)",
+      "unit": "м³",
+      "pricePerUnit": 5750,
+      "amountUzs": 100000,
+      "targetVolume": 17.39,
+      "dispensedVolume": 17.39,
+      "cardId": "card-demo-uzcard",
+      "cardMasked": "8600 •••• •••• 5676",
+      "cardNetwork": "Uzcard",
+      "carModel": "Chevrolet Lacetti",
+      "plateNumber": "01 A 888 AA",
+      "attendant": {
+        "id": "att-1",
+        "name": "Шерзод Рахмонов",
+        "experienceYears": 4,
+        "rating": 4.9,
+        "shiftBadge": "Смена А · Метан-эксперт"
+      },
+      "stage": "completed",
+      "etaSeconds": 0,
+      "createdAt": "2026-11-28T03:38:56.924Z",
+      "updatedAt": "2026-11-28T03:38:56.995Z",
+      "completedAt": "2026-11-28T03:38:56.995Z"
+    },
+    {
+      "id": "ord-08a1bfa8",
+      "receiptCode": "DZ-457714",
+      "userId": "usr-demo-tashkent",
+      "stationId": "st-tashkent-chilonzor",
+      "stationName": "Veltrix АГНКС Чиланзар-14",
+      "stationAddress": "ул. Бунёдкор, 42, Чиланзарский р-н",
+      "city": "Ташкент",
+      "bayNumber": 4,
+      "fuelCode": "metan",
+      "fuelLabel": "Метан (CNG)",
+      "unit": "м³",
+      "pricePerUnit": 5750,
+      "amountUzs": 100000,
+      "targetVolume": 17.39,
+      "dispensedVolume": 17.39,
+      "cardId": "card-demo-uzcard",
+      "cardMasked": "8600 •••• •••• 5676",
+      "cardNetwork": "Uzcard",
+      "carModel": "Chevrolet Lacetti",
+      "plateNumber": "01 A 888 AA",
+      "attendant": {
+        "id": "att-1",
+        "name": "Шерзод Рахмонов",
+        "experienceYears": 4,
+        "rating": 4.9,
+        "shiftBadge": "Смена А · Метан-эксперт"
+      },
+      "stage": "completed",
+      "etaSeconds": 0,
+      "createdAt": "2026-12-04T15:09:48.037Z",
+      "updatedAt": "2026-12-04T15:09:49.065Z",
+      "completedAt": "2026-12-04T15:09:49.065Z"
+    },
+    {
+      "id": "ord-e0b3c501",
+      "receiptCode": "DZ-245454",
+      "userId": "usr-demo-tashkent",
+      "stationId": "st-tashkent-chilonzor",
+      "stationName": "Veltrix АГНКС Чиланзар-14",
+      "stationAddress": "ул. Бунёдкор, 42, Чиланзарский р-н",
+      "city": "Ташкент",
+      "bayNumber": 4,
+      "fuelCode": "metan",
+      "fuelLabel": "Метан (CNG)",
+      "unit": "м³",
+      "pricePerUnit": 5750,
+      "amountUzs": 100000,
+      "targetVolume": 17.39,
+      "dispensedVolume": 17.39,
+      "cardId": "card-demo-uzcard",
+      "cardMasked": "8600 •••• •••• 5676",
+      "cardNetwork": "Uzcard",
+      "carModel": "Chevrolet Lacetti",
+      "plateNumber": "01 A 888 AA",
+      "attendant": {
+        "id": "att-1",
+        "name": "Шерзод Рахмонов",
+        "experienceYears": 4,
+        "rating": 4.9,
+        "shiftBadge": "Смена А · Метан-эксперт"
+      },
+      "stage": "completed",
+      "etaSeconds": 0,
+      "createdAt": "2026-12-04T15:10:52.345Z",
+      "updatedAt": "2026-12-04T15:10:53.382Z",
+      "completedAt": "2026-12-04T15:10:53.382Z"
+    },
+    {
+      "id": "ord-e560e787",
+      "receiptCode": "DZ-588580",
+      "userId": "usr-demo-tashkent",
+      "stationId": "st-tashkent-chilonzor",
+      "stationName": "Veltrix АГНКС Чиланзар-14",
+      "stationAddress": "ул. Бунёдкор, 42, Чиланзарский р-н",
+      "city": "Ташкент",
+      "bayNumber": 4,
+      "fuelCode": "metan",
+      "fuelLabel": "Метан (CNG)",
+      "unit": "м³",
+      "pricePerUnit": 5750,
+      "amountUzs": 100000,
+      "targetVolume": 17.39,
+      "dispensedVolume": 17.39,
+      "cardId": "card-demo-uzcard",
+      "cardMasked": "8600 •••• •••• 5676",
+      "cardNetwork": "Uzcard",
+      "carModel": "Chevrolet Lacetti",
+      "plateNumber": "01 A 888 AA",
+      "attendant": {
+        "id": "att-1",
+        "name": "Шерзод Рахмонов",
+        "experienceYears": 4,
+        "rating": 4.9,
+        "shiftBadge": "Смена А · Метан-эксперт"
+      },
+      "stage": "completed",
+      "etaSeconds": 0,
+      "createdAt": "2026-12-04T15:12:06.645Z",
+      "updatedAt": "2026-12-04T15:12:07.710Z",
+      "completedAt": "2026-12-04T15:12:07.710Z"
+    },
+    {
+      "id": "ord-022121a8",
+      "receiptCode": "DZ-148016",
+      "userId": "usr-demo-tashkent",
+      "stationId": "st-tashkent-chilonzor",
+      "stationName": "Veltrix АГНКС Чиланзар-14",
+      "stationAddress": "ул. Бунёдкор, 42, Чиланзарский р-н",
+      "city": "Ташкент",
+      "bayNumber": 4,
+      "fuelCode": "metan",
+      "fuelLabel": "Метан (CNG)",
+      "unit": "м³",
+      "pricePerUnit": 5750,
+      "amountUzs": 100000,
+      "targetVolume": 17.39,
+      "dispensedVolume": 17.39,
+      "cardId": "card-demo-uzcard",
+      "cardMasked": "8600 •••• •••• 5676",
+      "cardNetwork": "Uzcard",
+      "carModel": "Chevrolet Lacetti",
+      "plateNumber": "01 A 888 AA",
+      "attendant": {
+        "id": "att-1",
+        "name": "Шерзод Рахмонов",
+        "experienceYears": 4,
+        "rating": 4.9,
+        "shiftBadge": "Смена А · Метан-эксперт"
+      },
+      "stage": "completed",
+      "etaSeconds": 0,
+      "createdAt": "2026-12-04T15:13:20.373Z",
+      "updatedAt": "2026-12-04T15:13:21.474Z",
+      "completedAt": "2026-12-04T15:13:21.474Z"
+    },
+    {
+      "id": "ord-cd1a074e",
+      "receiptCode": "DZ-709660",
+      "userId": "usr-guest-ab230268",
+      "stationId": "st-tashkent-chilonzor",
+      "stationName": "Veltrix АГНКС Чиланзар-14",
+      "stationAddress": "ул. Бунёдкор, 42, Чиланзарский р-н",
+      "city": "Ташкент",
+      "bayNumber": 1,
+      "fuelCode": "metan",
+      "fuelLabel": "Метан (CNG)",
+      "unit": "м³",
+      "pricePerUnit": 5750,
+      "amountUzs": 100000,
+      "targetVolume": 17.39,
+      "dispensedVolume": 4.35,
+      "cardId": "card-guest-7a9ba3",
+      "cardMasked": "8600 •••• •••• 0003",
+      "cardNetwork": "Uzcard",
+      "carModel": "Chevrolet Cobalt (Гость)",
+      "plateNumber": "01 G 003 DZ",
+      "attendant": {
+        "id": "att-2",
+        "name": "Джамшид Усманов",
+        "experienceYears": 6,
+        "rating": 5,
+        "shiftBadge": "Смена А · Старший оператор"
+      },
+      "stage": "fueling",
+      "etaSeconds": 0,
+      "createdAt": "2026-12-11T11:20:11.088Z",
+      "updatedAt": "2026-12-11T11:20:17.917Z"
+    },
+    {
+      "id": "ord-0ba60e38",
+      "receiptCode": "DZ-852305",
+      "userId": "usr-guest-13d9d922",
+      "stationId": "st-tashkent-chilonzor",
+      "stationName": "Veltrix АГНКС Чиланзар-14",
+      "stationAddress": "ул. Бунёдкор, 42, Чиланзарский р-н",
+      "city": "Ташкент",
+      "bayNumber": 1,
+      "fuelCode": "metan",
+      "fuelLabel": "Метан (CNG)",
+      "unit": "м³",
+      "pricePerUnit": 5750,
+      "amountUzs": 100000,
+      "targetVolume": 17.39,
+      "dispensedVolume": 4.35,
+      "cardId": "card-guest-8e573b",
+      "cardMasked": "8600 •••• •••• 0003",
+      "cardNetwork": "Uzcard",
+      "carModel": "Chevrolet Cobalt (Гость)",
+      "plateNumber": "01 G 003 DZ",
+      "attendant": {
+        "id": "att-2",
+        "name": "Джамшид Усманов",
+        "experienceYears": 6,
+        "rating": 5,
+        "shiftBadge": "Смена А · Старший оператор"
+      },
+      "stage": "fueling",
+      "etaSeconds": 0,
+      "createdAt": "2026-12-11T12:42:51.697Z",
+      "updatedAt": "2026-12-11T12:42:58.550Z"
+    },
+    {
+      "id": "ord-46665504",
+      "receiptCode": "DZ-654618",
+      "userId": "usr-guest-7e7a6650",
+      "stationId": "st-tashkent-chilonzor",
+      "stationName": "Veltrix АГНКС Чиланзар-14",
+      "stationAddress": "ул. Бунёдкор, 42, Чиланзарский р-н",
+      "city": "Ташкент",
+      "bayNumber": 1,
+      "fuelCode": "metan",
+      "fuelLabel": "Метан (CNG)",
+      "unit": "м³",
+      "pricePerUnit": 5750,
+      "amountUzs": 100000,
+      "targetVolume": 17.39,
+      "dispensedVolume": 17.39,
+      "cardId": "card-guest-20cba9",
+      "cardMasked": "8600 •••• •••• 0003",
+      "cardNetwork": "Uzcard",
+      "carModel": "Chevrolet Cobalt (Гость)",
+      "plateNumber": "01 G 003 DZ",
+      "attendant": {
+        "id": "att-2",
+        "name": "Джамшид Усманов",
+        "experienceYears": 6,
+        "rating": 5,
+        "shiftBadge": "Смена А · Старший оператор"
+      },
+      "stage": "completed",
+      "etaSeconds": 0,
+      "createdAt": "2026-12-11T12:43:31.236Z",
+      "updatedAt": "2026-12-11T12:43:32.805Z",
+      "completedAt": "2026-12-11T12:43:32.805Z"
+    },
+    {
+      "id": "ord-8db5a875",
+      "receiptCode": "DZ-272729",
+      "userId": "usr-guest-767c17c9",
+      "stationId": "st-tashkent-chilonzor",
+      "stationName": "Veltrix АГНКС Чиланзар-14",
+      "stationAddress": "ул. Бунёдкор, 42, Чиланзарский р-н",
+      "city": "Ташкент",
+      "bayNumber": 1,
+      "fuelCode": "metan",
+      "fuelLabel": "Метан (CNG)",
+      "unit": "м³",
+      "pricePerUnit": 5750,
+      "amountUzs": 100000,
+      "targetVolume": 17.39,
+      "dispensedVolume": 17.39,
+      "cardId": "card-guest-c897d3",
+      "cardMasked": "8600 •••• •••• 0003",
+      "cardNetwork": "Uzcard",
+      "carModel": "Chevrolet Cobalt (Гость)",
+      "plateNumber": "01 G 003 DZ",
+      "attendant": {
+        "id": "att-2",
+        "name": "Джамшид Усманов",
+        "experienceYears": 6,
+        "rating": 5,
+        "shiftBadge": "Смена А · Старший оператор"
+      },
+      "stage": "completed",
+      "etaSeconds": 0,
+      "createdAt": "2026-12-11T12:43:44.893Z",
+      "updatedAt": "2026-12-11T12:43:46.379Z",
+      "completedAt": "2026-12-11T12:43:46.379Z"
     }
   ],
   "events": [
     {
-      "id": "evt-0fb42640",
-      "timestamp": "2026-11-20T09:07:46.597Z",
+      "id": "evt-620701ed",
+      "timestamp": "2026-12-11T12:43:44.893Z",
       "type": "order",
-      "title": "DZ-230515 · Пропан (LPG)",
-      "detail": "dezagamiz АГНКС Чиланзар-14 · №1 · 100000 сум (01 A 888 AA)"
+      "title": "DZ-272729 · Метан (CNG)",
+      "detail": "Veltrix АГНКС Чиланзар-14 · №1 · 100000 сум (01 G 003 DZ)"
     },
     {
-      "id": "evt-bfca1938",
-      "timestamp": "2026-11-20T09:04:53.310Z",
-      "type": "safety_check",
-      "title": "Chevrolet Cobalt · Метан · №1",
-      "detail": "Разрешено: код колонки совпал, топливо совместимо с авто (Chevrolet Cobalt · Метан · №1)"
+      "id": "evt-c05050fe",
+      "timestamp": "2026-12-11T12:43:31.237Z",
+      "type": "order",
+      "title": "DZ-654618 · Метан (CNG)",
+      "detail": "Veltrix АГНКС Чиланзар-14 · №1 · 100000 сум (01 G 003 DZ)"
     },
     {
-      "id": "evt-d1e478fc",
-      "timestamp": "2026-11-20T09:04:52.713Z",
-      "type": "safety_check",
-      "title": "Chevrolet Cobalt · Метан · №1",
-      "detail": "Заблокировано: неверный код колонки (защита от чужой колонки) (№1 · 3016)"
+      "id": "evt-befae525",
+      "timestamp": "2026-12-11T12:42:51.697Z",
+      "type": "order",
+      "title": "DZ-852305 · Метан (CNG)",
+      "detail": "Veltrix АГНКС Чиланзар-14 · №1 · 100000 сум (01 G 003 DZ)"
     },
     {
-      "id": "evt-9ab0dde9",
-      "timestamp": "2026-11-20T09:04:52.454Z",
-      "type": "safety_check",
-      "title": "Chevrolet Cobalt · Метан · №1",
-      "detail": "Разрешено: код колонки совпал, топливо совместимо с авто (Chevrolet Cobalt · Метан · №1)"
+      "id": "evt-89eb587c",
+      "timestamp": "2026-12-11T11:20:11.089Z",
+      "type": "order",
+      "title": "DZ-709660 · Метан (CNG)",
+      "detail": "Veltrix АГНКС Чиланзар-14 · №1 · 100000 сум (01 G 003 DZ)"
     },
     {
-      "id": "evt-7c9008aa",
-      "timestamp": "2026-11-20T09:03:34.743Z",
-      "type": "safety_check",
-      "title": "Chevrolet Cobalt · Метан · №1",
-      "detail": "Заблокировано: неверный код колонки (защита от чужой колонки) (№1 · 3016)"
+      "id": "evt-a4d6dd96",
+      "timestamp": "2026-12-10T05:04:51.548Z",
+      "type": "security",
+      "title": "Скрытый вход в админ-панель",
+      "detail": "Авторизована роль: boss"
+    },
+    {
+      "id": "evt-d151fbe9",
+      "timestamp": "2026-12-10T05:04:03.990Z",
+      "type": "security",
+      "title": "Скрытый вход в админ-панель",
+      "detail": "Авторизована роль: boss"
+    },
+    {
+      "id": "evt-d3e20df1",
+      "timestamp": "2026-12-09T12:00:06.220Z",
+      "type": "security",
+      "title": "Скрытый вход в админ-панель",
+      "detail": "Авторизована роль: boss"
+    },
+    {
+      "id": "evt-c26189c2",
+      "timestamp": "2026-12-09T11:59:24.011Z",
+      "type": "security",
+      "title": "Скрытый вход в админ-панель",
+      "detail": "Авторизована роль: boss"
+    },
+    {
+      "id": "evt-d6598872",
+      "timestamp": "2026-12-09T11:58:43.516Z",
+      "type": "security",
+      "title": "Скрытый вход в админ-панель",
+      "detail": "Авторизована роль: boss"
+    },
+    {
+      "id": "evt-5d0b80e2",
+      "timestamp": "2026-12-04T15:13:37.372Z",
+      "type": "security",
+      "title": "Скрытый вход в админ-панель",
+      "detail": "Авторизована роль: moderator"
+    },
+    {
+      "id": "evt-af9127d1",
+      "timestamp": "2026-12-04T15:13:35.102Z",
+      "type": "security",
+      "title": "Скрытый вход в админ-панель",
+      "detail": "Авторизована роль: operator"
+    },
+    {
+      "id": "evt-076c0125",
+      "timestamp": "2026-12-04T15:13:32.820Z",
+      "type": "security",
+      "title": "Скрытый вход в админ-панель",
+      "detail": "Авторизована роль: admin"
+    },
+    {
+      "id": "evt-834104df",
+      "timestamp": "2026-12-04T15:13:30.543Z",
+      "type": "security",
+      "title": "Скрытый вход в админ-панель",
+      "detail": "Авторизована роль: boss"
+    },
+    {
+      "id": "evt-3699d22e",
+      "timestamp": "2026-12-04T15:13:20.373Z",
+      "type": "order",
+      "title": "DZ-148016 · Метан (CNG)",
+      "detail": "Veltrix АГНКС Чиланзар-14 · №4 · 100000 сум (01 A 888 AA)"
+    },
+    {
+      "id": "evt-6af558e8",
+      "timestamp": "2026-12-04T15:12:25.374Z",
+      "type": "security",
+      "title": "Скрытый вход в админ-панель",
+      "detail": "Авторизована роль: moderator"
+    },
+    {
+      "id": "evt-f262146d",
+      "timestamp": "2026-12-04T15:12:23.089Z",
+      "type": "security",
+      "title": "Скрытый вход в админ-панель",
+      "detail": "Авторизована роль: operator"
+    },
+    {
+      "id": "evt-35504841",
+      "timestamp": "2026-12-04T15:12:20.306Z",
+      "type": "security",
+      "title": "Скрытый вход в админ-панель",
+      "detail": "Авторизована роль: admin"
+    },
+    {
+      "id": "evt-174511ba",
+      "timestamp": "2026-12-04T15:12:17.456Z",
+      "type": "security",
+      "title": "Скрытый вход в админ-панель",
+      "detail": "Авторизована роль: boss"
+    },
+    {
+      "id": "evt-07e2abea",
+      "timestamp": "2026-12-04T15:12:06.645Z",
+      "type": "order",
+      "title": "DZ-588580 · Метан (CNG)",
+      "detail": "Veltrix АГНКС Чиланзар-14 · №4 · 100000 сум (01 A 888 AA)"
+    },
+    {
+      "id": "evt-28c74225",
+      "timestamp": "2026-12-04T15:11:09.259Z",
+      "type": "security",
+      "title": "Скрытый вход в админ-панель",
+      "detail": "Авторизована роль: moderator"
+    },
+    {
+      "id": "evt-7bb6757f",
+      "timestamp": "2026-12-04T15:11:06.941Z",
+      "type": "security",
+      "title": "Скрытый вход в админ-панель",
+      "detail": "Авторизована роль: operator"
+    },
+    {
+      "id": "evt-7a682f68",
+      "timestamp": "2026-12-04T15:11:04.674Z",
+      "type": "security",
+      "title": "Скрытый вход в админ-панель",
+      "detail": "Авторизована роль: admin"
+    },
+    {
+      "id": "evt-4c66b743",
+      "timestamp": "2026-12-04T15:11:02.375Z",
+      "type": "security",
+      "title": "Скрытый вход в админ-панель",
+      "detail": "Авторизована роль: boss"
+    },
+    {
+      "id": "evt-a4de030c",
+      "timestamp": "2026-12-04T15:10:52.345Z",
+      "type": "order",
+      "title": "DZ-245454 · Метан (CNG)",
+      "detail": "Veltrix АГНКС Чиланзар-14 · №4 · 100000 сум (01 A 888 AA)"
+    },
+    {
+      "id": "evt-1c325e33",
+      "timestamp": "2026-12-04T15:09:48.037Z",
+      "type": "order",
+      "title": "DZ-457714 · Метан (CNG)",
+      "detail": "Veltrix АГНКС Чиланзар-14 · №4 · 100000 сум (01 A 888 AA)"
+    },
+    {
+      "id": "evt-57ee0da3",
+      "timestamp": "2026-11-28T03:38:56.924Z",
+      "type": "order",
+      "title": "DZ-557708 · Метан (CNG)",
+      "detail": "Veltrix АГНКС Чиланзар-14 · №4 · 100000 сум (01 A 888 AA)"
+    },
+    {
+      "id": "evt-2e419cb4",
+      "timestamp": "2026-11-28T03:38:32.336Z",
+      "type": "order",
+      "title": "DZ-952135 · Пропан (LPG)",
+      "detail": "Veltrix АГНКС Чиланзар-14 · №1 · 445000 сум (01 A 888 AA)"
+    },
+    {
+      "id": "evt-4f28a932",
+      "timestamp": "2026-11-28T03:36:57.369Z",
+      "type": "security",
+      "title": "Скрытый вход в админ-панель",
+      "detail": "Авторизована роль: boss"
+    },
+    {
+      "id": "evt-fb4d8fd8",
+      "timestamp": "2026-11-25T02:53:22.346Z",
+      "type": "security",
+      "title": "Скрытый вход в админ-панель",
+      "detail": "Авторизована роль: moderator"
+    },
+    {
+      "id": "evt-2939b310",
+      "timestamp": "2026-11-25T02:53:19.762Z",
+      "type": "security",
+      "title": "Скрытый вход в админ-панель",
+      "detail": "Авторизована роль: operator"
+    },
+    {
+      "id": "evt-8a5da8c2",
+      "timestamp": "2026-11-25T02:53:17.229Z",
+      "type": "security",
+      "title": "Скрытый вход в админ-панель",
+      "detail": "Авторизована роль: admin"
+    },
+    {
+      "id": "evt-8c071531",
+      "timestamp": "2026-11-25T02:53:14.198Z",
+      "type": "security",
+      "title": "Скрытый вход в админ-панель",
+      "detail": "Авторизована роль: boss"
+    },
+    {
+      "id": "evt-fa980e7a",
+      "timestamp": "2026-11-25T02:47:42.041Z",
+      "type": "security",
+      "title": "Скрытый вход в админ-панель",
+      "detail": "Авторизована роль: moderator"
+    },
+    {
+      "id": "evt-d7928487",
+      "timestamp": "2026-11-25T02:47:39.676Z",
+      "type": "security",
+      "title": "Скрытый вход в админ-панель",
+      "detail": "Авторизована роль: operator"
+    },
+    {
+      "id": "evt-a688104b",
+      "timestamp": "2026-11-25T02:47:36.891Z",
+      "type": "security",
+      "title": "Скрытый вход в админ-панель",
+      "detail": "Авторизована роль: boss"
+    },
+    {
+      "id": "evt-7b66dc02",
+      "timestamp": "2026-11-25T02:47:14.864Z",
+      "type": "order",
+      "title": "DZ-872644 · Метан (CNG)",
+      "detail": "Veltrix АГНКС Чиланзар-14 · №1 · 250000 сум (01 A 888 AA)"
+    },
+    {
+      "id": "evt-d9bcc50a",
+      "timestamp": "2026-11-25T02:46:18.631Z",
+      "type": "order",
+      "title": "DZ-423952 · Метан (CNG)",
+      "detail": "Veltrix АГНКС Чиланзар-14 · №1 · 250000 сум (01 A 888 AA)"
+    },
+    {
+      "id": "evt-ff682c02",
+      "timestamp": "2026-11-25T02:45:05.787Z",
+      "type": "order",
+      "title": "DZ-131618 · Метан (CNG)",
+      "detail": "Veltrix АГНКС Чиланзар-14 · №1 · 250000 сум (01 A 888 AA)"
+    },
+    {
+      "id": "evt-c2ccde34",
+      "timestamp": "2026-11-25T02:43:49.628Z",
+      "type": "order",
+      "title": "DZ-759275 · Метан (CNG)",
+      "detail": "Veltrix АГНКС Чиланзар-14 · №1 · 250000 сум (01 A 888 AA)"
+    },
+    {
+      "id": "evt-1bf7e81d",
+      "timestamp": "2026-11-25T02:33:23.118Z",
+      "type": "security",
+      "title": "Скрытый вход в админ-панель",
+      "detail": "Авторизована роль: network_director"
     }
   ],
   "musicTracks": {
@@ -1208,6 +3012,20 @@
       "fuelingChimeTrackId": "preset-dezagamiz-chime",
       "autoPlayOnFueling": true,
       "volume": 0.75
+    }
+  },
+  "smsOtps": {
+    "998910858765": {
+      "codeHash": "f4d019c78026bb883da401b1346d8899db26ed422d8210b24cdfb844831a15ca",
+      "expiresAt": 1795781158772,
+      "attempts": 1,
+      "lastSentAt": 1795780858772
+    },
+    "998935554433": {
+      "codeHash": "930f32a309aa56907c5ee2658cdf7074c2937c1a03c7b48f42f2c51f1d5f3d85",
+      "expiresAt": 1795781161461,
+      "attempts": 1,
+      "lastSentAt": 1795780861461
     }
   }
 }

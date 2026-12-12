@@ -19,29 +19,40 @@ import {
   Play,
   QrCode,
   Radio,
+  RotateCcw,
   Route as RouteIcon,
   ShieldCheck,
   SkipForward,
+  X,
 } from 'lucide-react';
 import { createFuelOrder, setDefaultVehicle } from '../api/client';
 import { useMusicPlayer } from '../lib/musicContext';
 import {
   buildGoogleMapsDirectionsUrl,
-  calculateFuelVolume,
+  calculateFuelOrderQuote,
+  calculateFullTankAmount,
   calculatePersonalCardCashback,
   computeBayDisplayCode,
+  displayCardNetwork,
+  estimateDriveTimeMinutes,
   filterStationsByCity,
+  formatBayQrPayload,
   formatCoordinates,
   formatLocationAge,
   formatRouteDuration,
   formatSpeedKmh,
+  FULL_TANK_VOLUME_BY_FUEL,
+  generateDeterministicQrMatrix,
   getDriverVehicles,
   getEffectiveQueueLevel,
   getVehicleFuelProfile,
   isFuelEnabledOnStation,
+  parseBayConfirmationInput,
   PERSONAL_CARD_CASHBACK_RATE,
   rankStationsWithMode,
   STATION_CITIES,
+  type FuelCalcMode,
+  type RepeatOrderDraft,
 } from '../lib/dezagamiz';
 import { useI18n } from '../lib/i18n';
 import type {
@@ -100,10 +111,62 @@ interface FuelingWorkspaceProps {
   onClearRequestedFuel?: () => void;
   onOpenStationsMap?: (fuelCode?: FuelCode) => void;
   onOpenAssistant?: () => void;
+  externalVehicleNotice?: string | null;
+  onDismissExternalVehicleNotice?: () => void;
+  repeatOrderDraft?: RepeatOrderDraft | null;
+  onClearRepeatOrderDraft?: () => void;
+  recentOrders?: FuelOrder[];
+  onRepeatOrder?: (order: FuelOrder) => void;
+  stationsLoading?: boolean;
+  stationsError?: string | null;
+  onRetryStations?: () => void;
+  isGuest?: boolean;
+  guestExpiresAt?: string | null;
+  onUpgradeFromGuest?: () => void;
 }
 
-const AMOUNT_PRESETS = [50000, 100000, 150000, 200000];
+const AMOUNT_PRESETS = [50000, 100000, 200000, 300000];
+const VOLUME_PRESETS = [10, 20, 30, 40];
 const NOOP = () => {};
+
+function useAnimatedNumber(target: number, durationMs = 240): number {
+  const [displayValue, setDisplayValue] = useState<number>(target);
+  const currentRef = useRef<number>(target);
+
+  useEffect(() => {
+    const startValue = currentRef.current;
+    if (Math.abs(target - startValue) < 0.005) {
+      currentRef.current = target;
+      setDisplayValue(target);
+      return;
+    }
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced) {
+      currentRef.current = target;
+      setDisplayValue(target);
+      return;
+    }
+
+    const startTs = performance.now();
+    let rafId = 0;
+    const step = (now: number) => {
+      const tNorm = Math.min(1, (now - startTs) / durationMs);
+      const eased = 1 - Math.pow(1 - tNorm, 2);
+      const next = startValue + (target - startValue) * eased;
+      currentRef.current = tNorm >= 1 ? target : next;
+      setDisplayValue(tNorm >= 1 ? target : next);
+      if (tNorm < 1) {
+        rafId = window.requestAnimationFrame(step);
+      }
+    };
+    rafId = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [target, durationMs]);
+
+  return displayValue;
+}
 
 export function FuelingWorkspace({
   user,
@@ -132,6 +195,18 @@ export function FuelingWorkspace({
   onClearRequestedFuel,
   onOpenStationsMap,
   onOpenAssistant,
+  externalVehicleNotice = null,
+  onDismissExternalVehicleNotice,
+  repeatOrderDraft = null,
+  onClearRepeatOrderDraft,
+  recentOrders = [],
+  onRepeatOrder,
+  stationsLoading = false,
+  stationsError = null,
+  onRetryStations,
+  isGuest = false,
+  guestExpiresAt: _guestExpiresAt = null,
+  onUpgradeFromGuest,
 }: FuelingWorkspaceProps) {
   const {
     t,
@@ -214,14 +289,21 @@ export function FuelingWorkspace({
   );
   const [carAutoAdjustedNote, setCarAutoAdjustedNote] = useState(false);
   const [bayCodeInput, setBayCodeInput] = useState('');
-  const [qrScanning, setQrScanning] = useState(false);
-  const qrTimerRef = useRef<number | null>(null);
+  const [qrExtractedFrom, setQrExtractedFrom] = useState<string | null>(null);
+  const [qrModalOpen, setQrModalOpen] = useState(false);
   const [howItWorksOpen, setHowItWorksOpen] = useState(false);
+  const [calcMode, setCalcMode] = useState<FuelCalcMode>('amount');
   const [amountUzs, setAmountUzs] = useState<number>(100000);
+  const [volumeInput, setVolumeInput] = useState<number>(20);
+  const [vehicleSwitchNote, setVehicleSwitchNote] = useState<string | null>(null);
+  const prevVehicleSigRef = useRef<string>(
+    `${activeVehicle?.id || ''}|${activeCarModel}|${activeVehicle?.preferredFuel || user.preferredFuel}`,
+  );
   const [selectedCardId, setSelectedCardId] = useState<string>(
     user.cards.find((c) => c.isDefault)?.id || user.cards[0]?.id || '',
   );
   const [switchingVehicle, setSwitchingVehicle] = useState(false);
+  const [metanExitConfirmed, setMetanExitConfirmed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [justCompletedOrderId, setJustCompletedOrderId] = useState<string | null>(
@@ -237,6 +319,13 @@ export function FuelingWorkspace({
   );
   const [routeLoading, setRouteLoading] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [repeatAppliedBanner, setRepeatAppliedBanner] = useState<string | null>(
+    null,
+  );
+  const payInFlightRef = useRef(false);
+  const idempotencyKeyRef = useRef(
+    `ord-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+  );
 
   useEffect(() => {
     if (!driverLocation?.isLive) return;
@@ -286,26 +375,34 @@ export function FuelingWorkspace({
     }
   }, [user.cards, user.personalCard, selectedCardId]);
 
-  // Clear bay verification input when station or bay changes
+  // Clear bay verification input when station, bay, or fuel-specific expected code changes
+  const activeFuelBayCode = station
+    ? computeBayDisplayCode(station.id, bayNumber, fuelCode)
+    : '';
   useEffect(() => {
     setBayCodeInput('');
-    setQrScanning(false);
-    if (qrTimerRef.current !== null) {
-      window.clearTimeout(qrTimerRef.current);
-      qrTimerRef.current = null;
+    setQrExtractedFrom(null);
+    setQrModalOpen(false);
+    setMetanExitConfirmed(false);
+    idempotencyKeyRef.current = `ord-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  }, [station?.id, bayNumber, activeFuelBayCode, fuelCode]);
+
+  // Sync fuel compatibility whenever active car model or active vehicle changes
+  useEffect(() => {
+    const nextSig = `${activeVehicle?.id || ''}|${activeCarModel}|${activeVehicle?.preferredFuel || user.preferredFuel}`;
+    const vehicleChanged = prevVehicleSigRef.current !== nextSig;
+    if (vehicleChanged) {
+      prevVehicleSigRef.current = nextSig;
+      const preferredForCar = pickCompatibleFuel(
+        activeVehicle?.preferredFuel || user.preferredFuel || 'metan',
+        station,
+      );
+      setFuelCode(preferredForCar);
+      setVehicleSwitchNote(
+        `${t.vehicleSwitchedBannerPrefix} ${localizeCarModel(activeCarModel)} — ${t.vehicleSwitchedFuelsUpdated} (${fuelShortLabel(preferredForCar)})`,
+      );
     }
-  }, [station?.id, bayNumber]);
 
-  useEffect(() => {
-    return () => {
-      if (qrTimerRef.current !== null) {
-        window.clearTimeout(qrTimerRef.current);
-      }
-    };
-  }, []);
-
-  // Sync fuel compatibility whenever active car model changes
-  useEffect(() => {
     if (vehicleFuelProfile.powertrain === 'ev_only') {
       setCarFuelWarning(t.carEvOnlyWarn);
       setCarAutoAdjustedNote(false);
@@ -323,13 +420,20 @@ export function FuelingWorkspace({
     }
     setCarFuelWarning(null);
   }, [
+    activeVehicle?.id,
+    activeVehicle?.preferredFuel,
+    user.preferredFuel,
     activeCarModel,
     vehicleFuelProfile.powertrain,
     vehicleFuelProfile.supportsGas,
     fuelCode,
     station,
     pickCompatibleFuel,
+    localizeCarModel,
+    fuelShortLabel,
     t.carEvOnlyWarn,
+    t.vehicleSwitchedBannerPrefix,
+    t.vehicleSwitchedFuelsUpdated,
   ]);
 
   // Honor requestedFuel passed from StationsDirectory
@@ -458,6 +562,93 @@ export function FuelingWorkspace({
     onUpdateSession(payload);
   }
 
+  const currentBay = station
+    ? station.bays.find((b) => b.number === bayNumber) || station.bays[0]
+    : null;
+  const expectedBayCode =
+    station && currentBay
+      ? computeBayDisplayCode(station.id, currentBay.number, fuelCode)
+      : '';
+  const fallbackBaseBayCode =
+    station && currentBay
+      ? computeBayDisplayCode(station.id, currentBay.number)
+      : '';
+  const bayQrPayload =
+    currentBay && expectedBayCode
+      ? formatBayQrPayload(currentBay.number, expectedBayCode)
+      : '';
+  const scannerQrMatrix = useMemo(
+    () => (bayQrPayload ? generateDeterministicQrMatrix(bayQrPayload, 25) : []),
+    [bayQrPayload],
+  );
+
+  useEffect(() => {
+    if (!repeatOrderDraft) return;
+    const targetSt =
+      stations.find((s) => s.id === repeatOrderDraft.stationId) || station;
+    if (targetSt && targetSt.id !== selectedStationId) {
+      onSelectStationId(targetSt.id);
+    }
+    const safeFuel = pickCompatibleFuel(repeatOrderDraft.fuelCode, targetSt);
+    setFuelCode(safeFuel);
+    if (targetSt) {
+      const bay =
+        targetSt.bays.find(
+          (b) =>
+            b.number === repeatOrderDraft.bayNumber &&
+            b.available &&
+            b.supportedFuels.includes(safeFuel),
+        ) ||
+        targetSt.bays.find(
+          (b) => b.available && b.supportedFuels.includes(safeFuel),
+        ) ||
+        targetSt.bays[0];
+      if (bay) {
+        setBayNumber(bay.number);
+      }
+    }
+    setCalcMode('amount');
+    setAmountUzs(Math.max(10000, repeatOrderDraft.amountUzs));
+    setError(null);
+    setRepeatAppliedBanner(
+      `${t.repeatOrderAppliedBanner} (${localizeStationName(repeatOrderDraft.stationId, repeatOrderDraft.stationName)} · ${fuelShortLabel(safeFuel)})`,
+    );
+    onClearRepeatOrderDraft?.();
+  }, [
+    repeatOrderDraft,
+    stations,
+    station,
+    selectedStationId,
+    onSelectStationId,
+    pickCompatibleFuel,
+    onClearRepeatOrderDraft,
+    t.repeatOrderAppliedBanner,
+    localizeStationName,
+    fuelShortLabel,
+  ]);
+
+  const pricePerUnit = station?.prices[fuelCode] || 0;
+  const personalCard = user.personalCard || null;
+  const quote = calculateFuelOrderQuote({
+    mode: calcMode,
+    amountUzs,
+    volumeUnits: volumeInput,
+    pricePerUnit,
+    cashbackTier: personalCard?.tier ?? null,
+  });
+  const resolvedAmountUzs = quote.amountUzs;
+  const estimatedVolume = quote.volume;
+  const animatedDisplayVolume = useAnimatedNumber(estimatedVolume, 220);
+  const animatedDisplayAmount = useAnimatedNumber(resolvedAmountUzs, 220);
+  const animatedActiveCashback = useAnimatedNumber(
+    personalCard ? quote.activeCashbackUzs : quote.cashbackUzsPrime,
+    220,
+  );
+  const completedRecentOrders = useMemo(
+    () => recentOrders.filter((o) => o.stage === 'completed').slice(0, 2),
+    [recentOrders],
+  );
+
   if (displayedOrder) {
     return (
       <LiveFuelingTracker
@@ -471,17 +662,72 @@ export function FuelingWorkspace({
     );
   }
 
-  if (!station) {
-    return null;
+  if (!station || !currentBay) {
+    if (stationsLoading) {
+      return (
+        <div
+          data-testid="fuel-stations-skeleton"
+          className="grid grid-cols-1 gap-6 lg:grid-cols-12"
+        >
+          <div className="space-y-4 rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 lg:col-span-8">
+            <div className="dz-skeleton h-7 w-56 rounded-xl" />
+            <div className="dz-skeleton h-28 w-full rounded-xl" />
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+              {[0, 1, 2, 3, 4, 5].map((i) => (
+                <div key={i} className="dz-skeleton h-14 rounded-xl" />
+              ))}
+            </div>
+            <div className="dz-skeleton h-32 w-full rounded-xl" />
+          </div>
+          <div className="space-y-4 lg:col-span-4">
+            <div className="dz-skeleton h-64 rounded-2xl" />
+            <div className="dz-skeleton h-40 rounded-2xl" />
+          </div>
+        </div>
+      );
+    }
+    return (
+      <div
+        data-testid="fuel-stations-error"
+        role="alert"
+        className="mx-auto max-w-xl rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-8 text-center shadow-[var(--dz-shadow-card)]"
+      >
+        <AlertTriangle className="mx-auto h-8 w-8 text-[var(--dz-warning)]" aria-hidden="true" />
+        <h2 className="mt-3 font-display text-lg font-bold text-[var(--dz-ink)]">
+          {stationsError || t.stationsLoadErrorTitle}
+        </h2>
+        {onRetryStations && (
+          <button
+            type="button"
+            onClick={onRetryStations}
+            className="dz-focus mt-4 inline-flex h-11 items-center gap-2 rounded-xl bg-[var(--dz-primary)] px-5 text-sm font-semibold text-white hover:bg-[var(--dz-primary-hover)]"
+          >
+            <RotateCcw className="h-4 w-4" aria-hidden="true" />
+            <span>{t.retryBtn}</span>
+          </button>
+        )}
+      </div>
+    );
   }
 
-  const currentBay =
-    station.bays.find((b) => b.number === bayNumber) || station.bays[0];
-  const expectedBayCode = computeBayDisplayCode(station.id, currentBay.number);
-  const isBayVerified = bayCodeInput.trim() === expectedBayCode;
-  const pricePerUnit = station.prices[fuelCode] || 0;
-  const estimatedVolume = calculateFuelVolume(amountUzs, pricePerUnit);
-  const personalCard = user.personalCard || null;
+  const parsedBay = parseBayConfirmationInput(bayCodeInput, currentBay.number);
+  const isBayVerified =
+    parsedBay.matchesBay &&
+    (parsedBay.extractedCode === expectedBayCode ||
+      parsedBay.extractedCode === fallbackBaseBayCode);
+  const isWrongBayQr = parsedBay.source === 'qr' && !parsedBay.matchesBay;
+  const showBayCodeMismatchHint =
+    !isBayVerified &&
+    !isWrongBayQr &&
+    (parsedBay.source === 'digits' ||
+      (parsedBay.source === 'qr' && parsedBay.matchesBay) ||
+      (parsedBay.source === 'invalid' && bayCodeInput.trim().length >= 4));
+  const fullTankQuote = calculateFullTankAmount(fuelCode, pricePerUnit);
+  const isFullTankActive =
+    calcMode === 'volume'
+      ? Math.abs(volumeInput - FULL_TANK_VOLUME_BY_FUEL[fuelCode]) < 0.01
+      : resolvedAmountUzs === fullTankQuote.amountUzs;
+
   const isPayingWithPersonalCard = Boolean(
     personalCard && selectedCardId === personalCard.id,
   );
@@ -491,12 +737,28 @@ export function FuelingWorkspace({
       user.cards.find((c) => c.isDefault) ||
       user.cards[0];
 
+  const isPersonalCardFrozen = Boolean(
+    isPayingWithPersonalCard && personalCard?.isFrozen,
+  );
+  const isPersonalCardLowFunds = Boolean(
+    isPayingWithPersonalCard &&
+      personalCard &&
+      !personalCard.isFrozen &&
+      personalCard.balanceUzs < resolvedAmountUzs,
+  );
+  const isPersonalCardBlocked = isPersonalCardFrozen || isPersonalCardLowFunds;
+
+  const requiresMetanExitConfirm =
+    fuelCode === 'metan' &&
+    vehicleFuelProfile.supportsGas &&
+    vehicleFuelProfile.powertrain !== 'ev_only';
+
   const personalCardCashbackPct = personalCard
     ? Math.round((PERSONAL_CARD_CASHBACK_RATE[personalCard.tier] ?? 0.03) * 100)
     : 0;
   const estimatedCashbackUzs =
     isPayingWithPersonalCard && personalCard
-      ? calculatePersonalCardCashback(amountUzs, personalCard.tier)
+      ? calculatePersonalCardCashback(resolvedAmountUzs, personalCard.tier)
       : 0;
 
   function handleSelectFuelWithCarGuard(code: FuelCode) {
@@ -518,18 +780,18 @@ export function FuelingWorkspace({
 
   function handleStartQrScan() {
     setError(null);
-    setQrScanning(true);
-    if (qrTimerRef.current !== null) {
-      window.clearTimeout(qrTimerRef.current);
-    }
-    qrTimerRef.current = window.setTimeout(() => {
-      setBayCodeInput(expectedBayCode);
-      setQrScanning(false);
-      qrTimerRef.current = null;
-    }, 650);
+    setQrModalOpen(true);
+  }
+
+  function handleConfirmQrModal() {
+    setError(null);
+    setBayCodeInput(expectedBayCode);
+    setQrExtractedFrom(bayQrPayload);
+    setQrModalOpen(false);
   }
 
   async function handlePayFromCar() {
+    if (payInFlightRef.current || submitting) return;
     setError(null);
     if (vehicleFuelProfile.powertrain === 'ev_only') {
       setError(t.carEvOnlyWarn);
@@ -550,11 +812,15 @@ export function FuelingWorkspace({
       setError(t.errBayCodeMismatch);
       return;
     }
+    if (requiresMetanExitConfirm && !metanExitConfirmed) {
+      setError(t.errMetanExitConfirmRequired);
+      return;
+    }
     if (!pricePerUnit) {
       setError(t.errFuelNotOnBay);
       return;
     }
-    if (!Number.isFinite(amountUzs) || amountUzs < 10000) {
+    if (!Number.isFinite(resolvedAmountUzs) || resolvedAmountUzs < 10000) {
       setError(t.errMinFuelAmount);
       return;
     }
@@ -563,7 +829,7 @@ export function FuelingWorkspace({
         setError(t.errPersonalCardFrozen);
         return;
       }
-      if (personalCard.balanceUzs < amountUzs) {
+      if (personalCard.balanceUzs < resolvedAmountUzs) {
         setError(t.errPersonalCardLowFunds);
         return;
       }
@@ -572,19 +838,22 @@ export function FuelingWorkspace({
       return;
     }
 
+    payInFlightRef.current = true;
     setSubmitting(true);
     try {
       const payload = await createFuelOrder({
         stationId: station.id,
         bayNumber: currentBay.number,
         fuelCode,
-        amountUzs,
+        amountUzs: resolvedAmountUzs,
         cardId:
           isPayingWithPersonalCard && personalCard
             ? personalCard.id
             : activeCard!.id,
         bayCode: bayCodeInput.trim(),
+        idempotencyKey: idempotencyKeyRef.current,
       });
+      idempotencyKeyRef.current = `ord-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
       if (payload.activeOrder) {
         setJustCompletedOrderId(payload.activeOrder.id);
       }
@@ -594,6 +863,7 @@ export function FuelingWorkspace({
         err instanceof Error ? err.message : t.errPaymentFailed,
       );
     } finally {
+      payInFlightRef.current = false;
       setSubmitting(false);
     }
   }
@@ -611,7 +881,7 @@ export function FuelingWorkspace({
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
       {/* Left 8 cols: In-car refueling order builder */}
-      <section className="dz-section-enter min-w-0 rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-5 shadow-[var(--dz-shadow-card)] sm:p-7 lg:col-span-8">
+      <section className="dz-section-enter min-w-0 rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-5 shadow-[var(--dz-shadow-card)] sm:p-7 lg:col-span-8">
         <div className="flex flex-col gap-3 border-b border-[var(--dz-border)] pb-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 flex-1">
             <h1 className="font-display text-2xl font-bold text-[var(--dz-ink)]">
@@ -651,6 +921,66 @@ export function FuelingWorkspace({
           </div>
         </div>
 
+        {/* 4-stage fueling journey */}
+        <ol
+          data-testid="fueling-journey-stepper"
+          className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4"
+        >
+          {[
+            {
+              num: '01',
+              label: t.fuelJourneyStep1,
+              state: currentBay?.available ? 'ready' : 'active',
+            },
+            {
+              num: '02',
+              label: t.fuelJourneyStep2,
+              state:
+                isBayVerified && (!requiresMetanExitConfirm || metanExitConfirmed)
+                  ? 'ready'
+                  : 'active',
+            },
+            {
+              num: '03',
+              label: t.fuelJourneyStep3,
+              state: 'pending',
+            },
+            {
+              num: '04',
+              label: t.fuelJourneyStep4,
+              state: 'pending',
+            },
+          ].map((step, idx) => {
+            const isHighlighted = idx < 2;
+            const isReady = step.state === 'ready';
+            return (
+              <li
+                key={step.num}
+                className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs transition-colors ${
+                  isReady
+                    ? 'border-[var(--dz-success)]/45 bg-[var(--dz-success-bg)]/65 text-[var(--dz-ink)]'
+                    : isHighlighted
+                      ? 'border-[var(--dz-primary)]/40 bg-[var(--dz-surface-tint)]/70 text-[var(--dz-ink)]'
+                      : 'border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] text-[var(--dz-ink-muted)]'
+                }`}
+              >
+                <span
+                  className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md font-mono-tabular text-[10px] font-bold ${
+                    isReady
+                      ? 'bg-[var(--dz-success)] text-white'
+                      : isHighlighted
+                        ? 'bg-[var(--dz-primary)] text-white'
+                        : 'bg-[var(--dz-surface)] text-[var(--dz-ink-muted)]'
+                  }`}
+                >
+                  {isReady ? <Check className="h-3 w-3" aria-hidden="true" /> : step.num}
+                </span>
+                <span className="min-w-0 truncate font-semibold">{step.label}</span>
+              </li>
+            );
+          })}
+        </ol>
+
         {error && (
           <div
             role="alert"
@@ -660,17 +990,99 @@ export function FuelingWorkspace({
           </div>
         )}
 
+        {(externalVehicleNotice || vehicleSwitchNote) && (
+          <div
+            role="status"
+            data-testid="vehicle-switched-notice"
+            className="dz-feedback-enter mt-4 flex items-center justify-between gap-3 rounded-2xl border border-[#BCE3D3] dark:border-[#1E6B50] bg-[var(--dz-success-bg)] px-4 py-2.5 text-xs sm:text-sm font-semibold text-[var(--dz-success)]"
+          >
+            <div className="flex items-center gap-2">
+              <CarFront className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{externalVehicleNotice || vehicleSwitchNote}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setVehicleSwitchNote(null);
+                onDismissExternalVehicleNotice?.();
+              }}
+              className="text-xs font-bold underline hover:no-underline"
+            >
+              {t.closeAria}
+            </button>
+          </div>
+        )}
+
+        {repeatAppliedBanner && (
+          <div
+            role="status"
+            data-testid="repeat-order-applied-banner"
+            className="dz-feedback-enter mt-4 flex items-center justify-between gap-3 rounded-2xl border border-[var(--dz-primary)]/35 bg-[var(--dz-surface-tint)] px-4 py-2.5 text-xs sm:text-sm font-semibold text-[var(--dz-primary)]"
+          >
+            <div className="flex items-center gap-2">
+              <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{repeatAppliedBanner}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setRepeatAppliedBanner(null)}
+              className="text-xs font-bold underline hover:no-underline"
+            >
+              {t.closeAria}
+            </button>
+          </div>
+        )}
+
+        {completedRecentOrders.length > 0 && onRepeatOrder && (
+          <div
+            data-testid="recent-orders-repeat-strip"
+            className="mt-4 rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] p-3"
+          >
+            <div className="flex items-center gap-1.5 text-[11px] font-bold text-[var(--dz-ink-secondary)]">
+              <RotateCcw className="h-3.5 w-3.5 text-[var(--dz-primary)]" aria-hidden="true" />
+              <span>{t.recentOrdersQuickTitle}</span>
+            </div>
+            <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {completedRecentOrders.map((past) => (
+                <button
+                  key={past.id}
+                  type="button"
+                  data-testid={`quick-repeat-order-${past.id}`}
+                  onClick={() => onRepeatOrder(past)}
+                  className="dz-focus flex items-center justify-between gap-2 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-3 py-2 text-left transition-colors hover:border-[var(--dz-primary)]"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-bold text-[var(--dz-ink)]">
+                      {localizeStationName(past.stationId, past.stationName)}
+                    </div>
+                    <div className="truncate font-mono-tabular text-[11px] text-[var(--dz-ink-secondary)]">
+                      {fuelShortLabel(past.fuelCode)} · {formatMoney(past.amountUzs)}
+                    </div>
+                  </div>
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[var(--dz-surface-tint)] px-2.5 py-1 text-[11px] font-bold text-[var(--dz-primary)]">
+                    <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                    <span>{t.repeatOrderShortBtn}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* 1. Unified Compact Block: City, GPS, Nearest Stations & Station Picker */}
         <div
           data-testid="fuel-location-city-bar"
-          className="mt-4 rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-bg)]/50 p-4 space-y-3"
+          className="mt-4 rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] p-4 space-y-3"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2 text-xs font-bold text-[var(--dz-ink)]">
+              <span className="rounded-md bg-[var(--dz-primary)] px-2 py-0.5 font-mono-tabular text-[10px] font-bold text-white">
+                01
+              </span>
               <MapPin className="h-4 w-4 shrink-0 text-[var(--dz-primary)]" aria-hidden="true" />
               <span className="truncate">{t.compactLocationTitle}</span>
               {geoPermission === 'granted' && driverLocation?.isLive && (
-                <span className="rounded-md bg-[#E9F7EF] dark:bg-[#0D2B22] px-2 py-0.5 text-[10px] font-bold text-[#0A7E42] dark:text-[#34D399]">
+                <span className="rounded-md bg-[var(--dz-success-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--dz-success)]">
                   LIVE{typeof driverLocation.accuracy === 'number' ? ` ±${driverLocation.accuracy}${t.meterUnit}` : ''}
                 </span>
               )}
@@ -713,16 +1125,16 @@ export function FuelingWorkspace({
                   type="button"
                   data-testid="fuel-live-gps-btn"
                   onClick={() => onToggleLiveGps()}
-                  className={`dz-focus inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-all duration-200 ${
+                  className={`dz-focus inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
                     liveGpsActive
-                      ? 'dz-dark-active-glow border-[#0A7E42] dark:border-[#1E6B50] bg-[#E9F7EF] dark:bg-[#0D2B22] text-[#0A7E42] dark:text-[#34D399]'
+                      ? 'border-[#16A34A]/40 bg-[var(--dz-success-bg)] text-[var(--dz-success)]'
                       : 'border-[var(--dz-border)] bg-[var(--dz-surface)] text-[var(--dz-ink)] hover:border-[var(--dz-primary)]'
                   }`}
                 >
                   {liveGpsActive ? (
                     <Radio key="gps-on" className="h-3 w-3" aria-hidden="true" />
                   ) : (
-                    <Crosshair key="gps-off" className="h-3 w-3 text-[var(--dz-primary)]" aria-hidden="true" />
+                    <Crosshair key="gps-off" className="h-3 w-3 text-[var(--dz-primary)] dark:text-[#60A5FA]" aria-hidden="true" />
                   )}
                   <span>{locatingGps ? t.locatingGps : liveGpsActive ? t.stopLiveGps : t.liveGpsOn}</span>
                 </button>
@@ -732,10 +1144,10 @@ export function FuelingWorkspace({
                 type="button"
                 data-testid="toggle-fuel-route-map"
                 onClick={() => setIsMapOpen(!isMapOpen)}
-                className={`dz-focus inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-all duration-200 ${
+                className={`dz-focus inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
                   isMapOpen
-                    ? 'dz-dark-active-glow border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white'
-                    : 'border-[var(--dz-primary)]/30 bg-[var(--dz-surface)] text-[var(--dz-primary)] hover:bg-[var(--dz-surface-tint)]'
+                    ? 'border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white'
+                    : 'border-[var(--dz-border)] bg-[var(--dz-surface)] text-[var(--dz-primary)] dark:text-[#60A5FA] hover:bg-[var(--dz-surface-tint)]'
                 }`}
               >
                 <MapIcon className="h-3 w-3" aria-hidden="true" />
@@ -768,9 +1180,9 @@ export function FuelingWorkspace({
                   type="button"
                   data-testid="fuel-city-all"
                   onClick={() => onSelectCity('all')}
-                  className={`dz-focus rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-all duration-200 whitespace-nowrap ${
+                  className={`dz-focus rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                     locationMode !== 'gps' && selectedCity === 'all'
-                      ? 'dz-dark-active-glow border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white'
+                      ? 'border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white'
                       : 'border-[var(--dz-border)] bg-[var(--dz-surface)] text-[var(--dz-ink-secondary)] hover:border-[var(--dz-primary)] hover:text-[var(--dz-ink)]'
                   }`}
                 >
@@ -784,9 +1196,9 @@ export function FuelingWorkspace({
                       type="button"
                       data-testid={`fuel-city-${city}`}
                       onClick={() => onSelectCity(city)}
-                      className={`dz-focus rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-all duration-200 whitespace-nowrap ${
+                      className={`dz-focus rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                         active
-                          ? 'dz-dark-active-glow border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white'
+                          ? 'border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white'
                           : 'border-[var(--dz-border)] bg-[var(--dz-surface)] text-[var(--dz-ink-secondary)] hover:border-[var(--dz-primary)] hover:text-[var(--dz-ink)]'
                       }`}
                     >
@@ -834,10 +1246,10 @@ export function FuelingWorkspace({
                 return (
                   <div
                     key={st.id}
-                    className={`flex flex-col justify-between rounded-xl border p-2.5 transition-all duration-200 ${
+                    className={`flex flex-col justify-between rounded-xl border p-2.5 transition-colors ${
                       isPicked
-                        ? 'dz-dark-active-glow border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] shadow-sm'
-                        : 'border-[var(--dz-border)] bg-[var(--dz-surface)] hover:border-[var(--dz-primary)]/60'
+                        ? 'border-[var(--dz-primary)] bg-[var(--dz-surface)] ring-1 ring-[var(--dz-primary)]/20'
+                        : 'border-[var(--dz-border)] bg-[var(--dz-surface)] hover:border-[var(--dz-border-strong)]'
                     }`}
                   >
                     <button
@@ -848,10 +1260,10 @@ export function FuelingWorkspace({
                     >
                       <div className="flex items-center justify-between gap-1.5">
                         <span className="rounded bg-[var(--dz-primary)]/10 px-1.5 py-0.5 font-mono-tabular text-[10px] font-bold text-[var(--dz-primary)]">
-                          #{idx + 1} · {dist} {t.distanceKmUnit}
+                          #{idx + 1} · {dist} {t.distanceKmUnit} · ~{estimateDriveTimeMinutes(dist)} {t.unitMinShort}
                         </span>
-                        <span className="text-[10px] font-semibold text-[var(--dz-success)]">
-                          {st.freeBaysForFuel}/{st.bays.length} {t.freeBaysCount.toLowerCase()}
+                        <span className="font-mono-tabular text-[10px] font-semibold text-[var(--dz-success)]">
+                          {t.freeBaysCount} {st.freeBaysForFuel} {t.freeBaysOfConnector} {st.bays.length}
                         </span>
                       </div>
                       <div className="mt-1 truncate text-xs font-bold text-[var(--dz-ink)]">
@@ -1001,8 +1413,11 @@ export function FuelingWorkspace({
         {/* 2. Column / Bay selection + Pump Display Confirmation Guard */}
         <div className="mt-5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-sm font-semibold text-[var(--dz-ink)]">
-              {t.selectBayStep}
+            <span className="flex items-center gap-2 text-sm font-semibold text-[var(--dz-ink)]">
+              <span className="rounded-md bg-[var(--dz-primary)] px-2 py-0.5 font-mono-tabular text-[10px] font-bold text-white">
+                02
+              </span>
+              <span>{t.selectBayStep}</span>
             </span>
             <span className="text-xs text-[var(--dz-ink-muted)]">
               {t.freeBaysCount}: {station.bays.filter((b) => b.available).length} /{' '}
@@ -1030,12 +1445,12 @@ export function FuelingWorkspace({
                       setFuelCode(next);
                     }
                   }}
-                  className={`dz-focus flex min-h-[54px] flex-col items-center justify-center rounded-2xl border p-2 transition-all duration-200 ${
+                  className={`dz-focus flex min-h-[54px] flex-col items-center justify-center rounded-xl border p-2 transition-colors ${
                     !bay.available
                       ? 'cursor-not-allowed border-[var(--dz-border)] bg-[var(--dz-bg)] text-[var(--dz-ink-muted)] opacity-55'
                       : selected
-                        ? 'dz-dark-active-glow scale-[1.02] border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white shadow-sm'
-                        : 'border-[var(--dz-border)] bg-[var(--dz-surface)] text-[var(--dz-ink)] hover:border-[var(--dz-primary)]'
+                        ? 'border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white'
+                        : 'border-[var(--dz-border)] bg-[var(--dz-surface)] text-[var(--dz-ink)] hover:border-[var(--dz-border-strong)]'
                   }`}
                 >
                   <span className="font-mono-tabular text-sm font-bold">
@@ -1051,6 +1466,13 @@ export function FuelingWorkspace({
                     }`}
                   >
                     {bay.available ? t.bayFree : t.bayBusy}
+                  </span>
+                  <span
+                    className={`mt-0.5 max-w-full truncate text-[9px] font-semibold ${
+                      selected ? 'text-blue-100/90' : 'text-[var(--dz-ink-muted)]'
+                    }`}
+                  >
+                    {bay.supportedFuels.map((c) => fuelShortLabel(c)).join(' · ')}
                   </span>
                 </button>
               );
@@ -1074,7 +1496,9 @@ export function FuelingWorkspace({
                   }`}
                   aria-hidden="true"
                 />
-                <span>{t.bayCodeTitle} · №{currentBay.number}</span>
+                <span>
+                  {t.bayCodeTitle} · №{currentBay.number} ({fuelShortLabel(fuelCode)})
+                </span>
               </div>
               {isBayVerified ? (
                 <span
@@ -1087,7 +1511,10 @@ export function FuelingWorkspace({
               ) : (
                 <span className="font-mono-tabular text-[11px] text-[var(--dz-ink-muted)]">
                   {t.bayCodeDemoHintPrefix}:{' '}
-                  <strong className="text-[var(--dz-ink)]">{expectedBayCode}</strong>
+                  <strong data-testid="bay-expected-code-hint" className="text-[var(--dz-ink)]">
+                    {expectedBayCode}
+                  </strong>{' '}
+                  · <span className="text-[var(--dz-primary)]">{bayQrPayload}</span>
                 </span>
               )}
             </div>
@@ -1101,15 +1528,26 @@ export function FuelingWorkspace({
                   id="bay-display-code-input"
                   data-testid="bay-display-code-input"
                   type="text"
-                  inputMode="numeric"
-                  maxLength={4}
+                  inputMode="text"
+                  maxLength={48}
                   value={bayCodeInput}
                   onChange={(e) => {
+                    const nextVal = e.target.value;
                     setError(null);
-                    setBayCodeInput(e.target.value.replace(/\D/g, '').slice(0, 4));
+                    const parsedNext = parseBayConfirmationInput(
+                      nextVal,
+                      currentBay.number,
+                    );
+                    if (parsedNext.source === 'qr' && parsedNext.matchesBay) {
+                      setBayCodeInput(parsedNext.extractedCode);
+                      setQrExtractedFrom(nextVal.trim().toUpperCase());
+                    } else {
+                      setQrExtractedFrom(null);
+                      setBayCodeInput(nextVal);
+                    }
                   }}
                   placeholder={`${t.bayCodeLabel} (${t.bayCodePlaceholder})`}
-                  className="dz-focus h-10 w-full rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-3.5 font-mono-tabular text-sm font-bold tracking-widest text-[var(--dz-ink)] placeholder:font-sans placeholder:tracking-normal placeholder:text-xs placeholder:font-normal placeholder:text-[var(--dz-ink-muted)]"
+                  className="dz-focus h-10 w-full rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-3.5 font-mono-tabular text-sm font-bold tracking-wider text-[var(--dz-ink)] placeholder:font-sans placeholder:tracking-normal placeholder:text-xs placeholder:font-normal placeholder:text-[var(--dz-ink-muted)]"
                 />
               </div>
 
@@ -1119,35 +1557,96 @@ export function FuelingWorkspace({
                   data-testid="bay-autofill-demo-btn"
                   onClick={() => {
                     setError(null);
+                    setQrExtractedFrom(null);
                     setBayCodeInput(expectedBayCode);
                   }}
                   className="dz-focus inline-flex h-10 items-center justify-center rounded-xl border border-[var(--dz-primary)]/40 bg-[var(--dz-surface)] px-3 text-xs font-semibold text-[var(--dz-primary)] hover:bg-[var(--dz-surface-tint)] whitespace-nowrap"
                 >
-                  {t.bayCodeAutofillBtn}
+                  {t.bayCodeAutofillBtn} ({expectedBayCode})
                 </button>
                 <button
                   type="button"
                   data-testid="bay-scan-qr-btn"
-                  disabled={qrScanning}
                   onClick={handleStartQrScan}
-                  className="dz-focus inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-[var(--dz-primary)] px-3.5 text-xs font-semibold text-white hover:bg-[var(--dz-primary-hover)] disabled:opacity-65 whitespace-nowrap"
+                  className="dz-focus inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-[var(--dz-primary)] px-3.5 text-xs font-semibold text-white hover:bg-[var(--dz-primary-hover)] whitespace-nowrap"
                 >
                   <QrCode className="h-4 w-4" aria-hidden="true" />
-                  <span>{qrScanning ? t.bayCodeScanningQr : t.bayCodeScanQrBtn}</span>
+                  <span>{t.bayCodeScanQrBtn}</span>
                 </button>
               </div>
             </div>
 
-            {qrScanning && (
-              <div className="dz-panel-enter mt-2.5 flex items-center gap-3 rounded-xl border border-[var(--dz-primary)]/35 bg-[var(--dz-surface)] px-3.5 py-2.5 text-xs font-semibold text-[var(--dz-primary)]">
-                <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                <span>
-                  {t.bayCodeScanningQr} (№{currentBay.number})
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span className="text-[var(--dz-ink-secondary)]">
+                {isBayVerified ? t.bayCodeReadyHint : t.bayCodeInputHint}
+              </span>
+              <div
+                data-testid="bay-digit-progress"
+                className="inline-flex items-center gap-1.5 font-mono-tabular font-semibold"
+              >
+                <span className="text-[var(--dz-ink-muted)]">
+                  {t.bayCodeDigitProgress}:
+                </span>
+                {[0, 1, 2, 3].map((idx) => {
+                  const digitsOnly = (
+                    parsedBay.extractedCode || bayCodeInput.replace(/\D/g, '')
+                  ).slice(0, 4);
+                  const filled = idx < digitsOnly.length;
+                  return (
+                    <span
+                      key={idx}
+                      className={`inline-block h-2 w-2 rounded-full transition-all duration-200 ${
+                        isBayVerified
+                          ? 'scale-110 bg-[var(--dz-success)]'
+                          : filled
+                            ? 'scale-110 bg-[var(--dz-primary)]'
+                            : 'bg-[var(--dz-border-strong)]'
+                      }`}
+                    />
+                  );
+                })}
+                <span
+                  className={
+                    isBayVerified
+                      ? 'text-[var(--dz-success)]'
+                      : 'text-[var(--dz-ink)]'
+                  }
+                >
+                  {Math.min(
+                    4,
+                    (parsedBay.extractedCode || bayCodeInput.replace(/\D/g, ''))
+                      .length,
+                  )}
+                  /4
+                </span>
+              </div>
+            </div>
+
+            {qrExtractedFrom && isBayVerified && (
+              <div
+                data-testid="bay-qr-extracted-notice"
+                className="dz-feedback-enter mt-2 flex items-center gap-2 text-[11px] font-semibold text-[var(--dz-success)]"
+              >
+                <QrCode className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="font-mono-tabular">
+                  {t.bayQrExtractedNotice}: {qrExtractedFrom} → {bayCodeInput}
                 </span>
               </div>
             )}
 
-            {!qrScanning && bayCodeInput.length === 4 && !isBayVerified && (
+            {isWrongBayQr && (
+              <div
+                data-testid="bay-wrong-qr-hint"
+                className="dz-feedback-enter mt-2.5 flex items-center gap-2 rounded-xl border border-amber-400/70 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/60 px-3 py-2 text-xs font-semibold text-amber-900 dark:text-amber-100"
+              >
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                <span>
+                  {t.bayQrWrongBayErr} (№{parsedBay.qrBayNumber} ≠ №{currentBay.number})
+                </span>
+              </div>
+            )}
+
+            {showBayCodeMismatchHint && (
               <div
                 data-testid="bay-code-mismatch-hint"
                 className="dz-feedback-enter mt-2.5 flex items-center gap-2 rounded-xl border border-amber-400/70 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/60 px-3 py-2 text-xs font-semibold text-amber-900 dark:text-amber-100"
@@ -1162,8 +1661,11 @@ export function FuelingWorkspace({
         {/* 3. Fuel type selection (with Car Model binding + ПБ АГНКС rule) */}
         <div className="mt-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-sm font-semibold text-[var(--dz-ink)]">
-              {t.selectFuelStep} №{currentBay.number}
+            <span className="flex items-center gap-2 text-sm font-semibold text-[var(--dz-ink)]">
+              <span className="rounded-md bg-[var(--dz-primary)] px-2 py-0.5 font-mono-tabular text-[10px] font-bold text-white">
+                03
+              </span>
+              <span>{t.selectFuelStep} №{currentBay.number}</span>
             </span>
             {vehicleFuelProfile.supportedFuels.length > 0 && (
               <span className="text-xs font-medium text-[var(--dz-ink-secondary)]">
@@ -1220,13 +1722,13 @@ export function FuelingWorkspace({
                   data-testid={`fuel-option-${code}`}
                   disabled={!baySupportsFuel}
                   onClick={() => handleSelectFuelWithCarGuard(code)}
-                  className={`dz-focus flex min-h-[68px] flex-col items-start justify-between rounded-2xl border p-3 text-left transition-all duration-200 ${
+                  className={`dz-focus flex min-h-[68px] flex-col items-start justify-between rounded-xl border p-3 text-left transition-colors ${
                     !baySupportsFuel
                       ? 'cursor-not-allowed border-[var(--dz-border)] bg-[var(--dz-bg)] opacity-45'
                       : !carSupportsFuel
                         ? 'border-amber-300/70 dark:border-amber-800/70 bg-amber-50/40 dark:bg-amber-950/20 text-[var(--dz-ink-muted)] opacity-75 hover:border-amber-400'
                         : selected
-                          ? 'dz-dark-active-glow scale-[1.02] border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] text-[var(--dz-primary)]'
+                          ? 'border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] text-[var(--dz-primary)] dark:text-[#60A5FA]'
                           : 'border-[var(--dz-border)] bg-[var(--dz-surface)] text-[var(--dz-ink)] hover:border-[var(--dz-border-strong)]'
                   }`}
                 >
@@ -1234,7 +1736,7 @@ export function FuelingWorkspace({
                     <span className="text-sm font-bold">{fuelShortLabel(code)}</span>
                     {selected ? (
                       <Check
-                        className="dz-icon-pop h-4 w-4 text-[var(--dz-primary)]"
+                        className="dz-icon-pop h-4 w-4 text-[var(--dz-primary)] dark:text-[#60A5FA]"
                         aria-hidden="true"
                       />
                     ) : !carSupportsFuel && baySupportsFuel ? (
@@ -1275,96 +1777,290 @@ export function FuelingWorkspace({
           ) : null}
         </div>
 
-        {/* 4. Amount in UZS */}
-        <div className="mt-4">
+        {/* 4. Dual Fueling Calculator: By Amount (UZS) OR By Volume (m3/L) + Full Tank + Cashback */}
+        <div
+          data-testid="fuel-calculator-section"
+          className="mt-4 rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] p-4"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label
-              htmlFor="amount-uzs-input"
-              className="text-sm font-semibold text-[var(--dz-ink)]"
+              htmlFor={calcMode === 'amount' ? 'amount-uzs-input' : 'volume-units-input'}
+              className="flex items-center gap-2 text-sm font-semibold text-[var(--dz-ink)]"
             >
-              {t.amountStep}
+              <span className="rounded-md bg-[var(--dz-primary)] px-2 py-0.5 font-mono-tabular text-[10px] font-bold text-white">
+                04
+              </span>
+              <span>{calcMode === 'amount' ? t.amountStep : t.calcVolumeInputLabel}</span>
             </label>
-            <span className="font-mono-tabular text-sm font-bold text-[var(--dz-primary)]">
-              ≈ {estimatedVolume.toFixed(2)} {fuelUnit(fuelCode)}
+
+            <div
+              role="group"
+              aria-label={t.amountStep}
+              className="flex items-center gap-1 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-0.5"
+            >
+              <button
+                type="button"
+                data-testid="calc-mode-amount"
+                onClick={() => {
+                  setCalcMode('amount');
+                  setAmountUzs(resolvedAmountUzs > 0 ? resolvedAmountUzs : 100000);
+                }}
+                className={`dz-focus rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  calcMode === 'amount'
+                    ? 'bg-[var(--dz-primary)] text-white'
+                    : 'text-[var(--dz-ink-secondary)] hover:text-[var(--dz-ink)]'
+                }`}
+              >
+                {t.calcModeAmountBtn}
+              </button>
+              <button
+                type="button"
+                data-testid="calc-mode-volume"
+                onClick={() => {
+                  setCalcMode('volume');
+                  if (estimatedVolume > 0) {
+                    setVolumeInput(Math.round(estimatedVolume * 10) / 10);
+                  }
+                }}
+                className={`dz-focus rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  calcMode === 'volume'
+                    ? 'bg-[var(--dz-primary)] text-white'
+                    : 'text-[var(--dz-ink-secondary)] hover:text-[var(--dz-ink)]'
+                }`}
+              >
+                {t.calcModeVolumeBtn}
+              </button>
+            </div>
+          </div>
+
+          {calcMode === 'amount' ? (
+            <>
+              <div className="mt-2.5 flex flex-wrap gap-2">
+                {AMOUNT_PRESETS.map((preset) => {
+                  const active = resolvedAmountUzs === preset;
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      data-testid={`amount-preset-${preset}`}
+                      onClick={() => setAmountUzs(preset)}
+                      className={`dz-focus min-h-[38px] rounded-xl border px-3 py-1.5 font-mono-tabular text-xs font-semibold transition-colors whitespace-nowrap ${
+                        active
+                          ? 'border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white'
+                          : 'border-[var(--dz-border)] bg-[var(--dz-surface)] text-[var(--dz-ink)] hover:border-[var(--dz-border-strong)]'
+                      }`}
+                    >
+                      {formatMoney(preset)}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  data-testid="full-tank-btn"
+                  onClick={() => setAmountUzs(fullTankQuote.amountUzs)}
+                  className={`dz-focus min-h-[38px] rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                    isFullTankActive
+                      ? 'border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white'
+                      : 'border-[var(--dz-border)] bg-[var(--dz-surface)] text-[var(--dz-ink)] hover:border-[var(--dz-border-strong)]'
+                  }`}
+                >
+                  {t.fullTank} ({FULL_TANK_VOLUME_BY_FUEL[fuelCode]} {fuelUnit(fuelCode)})
+                </button>
+              </div>
+
+              <input
+                id="amount-uzs-input"
+                type="number"
+                min={10000}
+                max={2000000}
+                step={5000}
+                value={amountUzs}
+                onChange={(e) => setAmountUzs(Number(e.target.value) || 0)}
+                className="dz-focus mt-2.5 h-11 w-full rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-4 font-mono-tabular text-base font-bold text-[var(--dz-ink)]"
+              />
+
+              <div className="mt-3 space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--dz-ink-secondary)]">
+                  <label htmlFor="calc-range-slider">{t.calcSliderLabel}</label>
+                  <span className="font-mono-tabular text-[var(--dz-primary)]">
+                    {formatMoney(Math.round(animatedDisplayAmount))}
+                  </span>
+                </div>
+                <input
+                  id="calc-range-slider"
+                  data-testid="calc-range-slider"
+                  type="range"
+                  min={10000}
+                  max={Math.max(500000, fullTankQuote.amountUzs)}
+                  step={5000}
+                  value={Math.min(
+                    Math.max(10000, amountUzs),
+                    Math.max(500000, fullTankQuote.amountUzs),
+                  )}
+                  onChange={(e) => setAmountUzs(Number(e.target.value))}
+                  className="dz-range-slider dz-focus w-full"
+                />
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="mt-2.5 flex flex-wrap gap-2">
+                {VOLUME_PRESETS.map((vol) => {
+                  const active = Math.abs(volumeInput - vol) < 0.01;
+                  return (
+                    <button
+                      key={vol}
+                      type="button"
+                      data-testid={`volume-preset-${vol}`}
+                      onClick={() => setVolumeInput(vol)}
+                      className={`dz-focus min-h-[38px] rounded-xl border px-3 py-1.5 font-mono-tabular text-xs font-semibold transition-colors whitespace-nowrap ${
+                        active
+                          ? 'border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white'
+                          : 'border-[var(--dz-border)] bg-[var(--dz-surface)] text-[var(--dz-ink)] hover:border-[var(--dz-border-strong)]'
+                      }`}
+                    >
+                      {vol} {fuelUnit(fuelCode)}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  data-testid="full-tank-btn"
+                  onClick={() => setVolumeInput(FULL_TANK_VOLUME_BY_FUEL[fuelCode])}
+                  className={`dz-focus min-h-[38px] rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                    isFullTankActive
+                      ? 'border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white'
+                      : 'border-[var(--dz-border)] bg-[var(--dz-surface)] text-[var(--dz-ink)] hover:border-[var(--dz-border-strong)]'
+                  }`}
+                >
+                  {t.fullTank} ({FULL_TANK_VOLUME_BY_FUEL[fuelCode]} {fuelUnit(fuelCode)})
+                </button>
+              </div>
+
+              <input
+                id="volume-units-input"
+                data-testid="volume-units-input"
+                type="number"
+                min={2}
+                max={200}
+                step={1}
+                value={volumeInput}
+                onChange={(e) => setVolumeInput(Number(e.target.value) || 0)}
+                className="dz-focus mt-2.5 h-11 w-full rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-4 font-mono-tabular text-base font-bold text-[var(--dz-ink)]"
+              />
+
+              <div className="mt-3 space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--dz-ink-secondary)]">
+                  <label htmlFor="calc-range-slider">{t.calcSliderLabel}</label>
+                  <span className="font-mono-tabular text-[var(--dz-primary)]">
+                    {animatedDisplayVolume.toFixed(1)} {fuelUnit(fuelCode)}
+                  </span>
+                </div>
+                <input
+                  id="calc-range-slider"
+                  data-testid="calc-range-slider"
+                  type="range"
+                  min={2}
+                  max={100}
+                  step={1}
+                  value={Math.min(100, Math.max(2, volumeInput))}
+                  onChange={(e) => setVolumeInput(Number(e.target.value))}
+                  className="dz-range-slider dz-focus w-full"
+                />
+              </div>
+            </>
+          )}
+
+          {/* Live summary & dezagamiz card cashback preview */}
+          <div
+            data-testid="fuel-calculator-summary"
+            className="mt-3 grid grid-cols-1 gap-2.5 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-3 sm:grid-cols-2"
+          >
+            <div className="flex items-center justify-between gap-2 sm:border-r sm:border-[var(--dz-border)] sm:pr-3">
+              <span className="text-xs text-[var(--dz-ink-secondary)]">
+                {calcMode === 'amount' ? t.historyColVolume : t.calcAmountSummaryLabel}:
+              </span>
+              <span
+                data-testid="calc-quote-result"
+                className="font-mono-tabular text-sm font-extrabold text-[var(--dz-primary)]"
+              >
+                {calcMode === 'amount'
+                  ? `≈ ${animatedDisplayVolume.toFixed(2)} ${fuelUnit(fuelCode)}`
+                  : formatMoney(Math.round(animatedDisplayAmount))}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-[var(--dz-ink-secondary)]">
+                {t.calcCashbackPreviewTitle}:
+              </span>
+              <span
+                data-testid="calc-cashback-preview"
+                className="font-mono-tabular font-bold text-[var(--dz-success)]"
+              >
+                {personalCard ? (
+                  <>
+                    +{formatMoney(Math.round(animatedActiveCashback))} (
+                    {personalCard.tier === 'prime'
+                      ? t.calcCashbackPrimeTag
+                      : t.calcCashbackStandardTag}
+                    )
+                  </>
+                ) : (
+                  <>
+                    +{formatMoney(quote.cashbackUzsStandard)} / +{formatMoney(Math.round(animatedActiveCashback))}
+                  </>
+                )}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* 5. Payment card (Personal Veltrix Card or Linked bank card) & primary CTA */}
+        <div className="mt-4 space-y-3 rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--dz-border)]/70 pb-2.5">
+            <div className="flex items-center gap-2 text-xs font-bold text-[var(--dz-ink)]">
+              <span className="rounded-md bg-[var(--dz-primary)] px-2 py-0.5 font-mono-tabular text-[10px] font-bold text-white">
+                05
+              </span>
+              <span>{t.fuelPaymentStageTitle}</span>
+            </div>
+            <span className="font-mono-tabular text-[11px] font-medium text-[var(--dz-ink-muted)]">
+              {t.supportedNetworksLabel}
             </span>
           </div>
 
-          <div className="mt-2 flex flex-wrap gap-2">
-            {AMOUNT_PRESETS.map((preset) => {
-              const active = amountUzs === preset;
-              return (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => setAmountUzs(preset)}
-                  className={`dz-focus min-h-[40px] rounded-xl border px-3.5 py-1.5 font-mono-tabular text-xs font-semibold transition-all duration-200 whitespace-nowrap ${
-                    active
-                      ? 'dz-dark-active-glow border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white'
-                      : 'border-[var(--dz-border)] bg-[var(--dz-surface)] text-[var(--dz-ink)] hover:border-[var(--dz-primary)]'
-                  }`}
-                >
-                  {formatMoney(preset)}
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              onClick={() => setAmountUzs(260000)}
-              className={`dz-focus min-h-[40px] rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition-all duration-200 whitespace-nowrap ${
-                amountUzs === 260000
-                  ? 'dz-dark-active-glow border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white'
-                  : 'border-[var(--dz-border)] bg-[var(--dz-surface)] text-[var(--dz-ink)] hover:border-[var(--dz-primary)]'
-              }`}
-            >
-              {t.fullTank}
-            </button>
-          </div>
-
-          <input
-            id="amount-uzs-input"
-            type="number"
-            min={10000}
-            max={2000000}
-            step={5000}
-            value={amountUzs}
-            onChange={(e) => setAmountUzs(Number(e.target.value) || 0)}
-            className="dz-focus mt-2.5 h-11 w-full rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-4 font-mono-tabular text-base font-bold text-[var(--dz-ink)]"
-          />
-        </div>
-
-        {/* 5. Payment card (Personal dezagamiz Card or Linked bank card) & primary CTA */}
-        <div className="mt-4 space-y-2.5 rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] p-3.5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-3">
+            <div className="flex min-w-0 items-center gap-3">
               <div
                 className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white ${
                   isPayingWithPersonalCard
-                    ? 'bg-[#092C63]'
+                    ? 'bg-[#18181B] dark:bg-[#27272A]'
                     : 'bg-[var(--dz-primary)]'
                 }`}
               >
                 <CreditCard className="h-5 w-5" aria-hidden="true" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <div className="text-xs font-medium text-[var(--dz-ink-secondary)]">
                   {t.payWithCardLabel}
                 </div>
                 {isPayingWithPersonalCard && personalCard ? (
-                  <div className="font-mono-tabular text-sm font-bold text-[var(--dz-ink)]">
-                    dezagamiz · •••• {personalCard.last4} ·{' '}
+                  <div className="font-mono-tabular text-sm font-bold text-[var(--dz-ink)] truncate">
+                    Veltrix · •••• {personalCard.last4} ·{' '}
                     <span className="text-[var(--dz-primary)]">
                       {formatMoney(personalCard.balanceUzs)}
                     </span>
                   </div>
                 ) : (
-                  <div className="font-mono-tabular text-sm font-bold text-[var(--dz-ink)]">
-                    {activeCard?.network} · {activeCard?.maskedNumber}
+                  <div className="font-mono-tabular text-sm font-bold text-[var(--dz-ink)] truncate">
+                    {activeCard ? `${displayCardNetwork(activeCard.network)} · ${activeCard.maskedNumber}` : '—'}
                   </div>
                 )}
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex w-full min-w-0 flex-wrap items-center gap-2.5 sm:w-auto">
               {(user.cards.length > 1 || Boolean(personalCard)) && (
                 <select
                   aria-label={t.payWithCardLabel}
@@ -1375,7 +2071,7 @@ export function FuelingWorkspace({
                       : activeCard?.id || ''
                   }
                   onChange={(e) => setSelectedCardId(e.target.value)}
-                  className="dz-focus h-10 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-3 font-mono-tabular text-xs font-semibold text-[var(--dz-ink)]"
+                  className="dz-focus h-10 w-full max-w-full min-w-0 truncate rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-3 font-mono-tabular text-xs font-semibold text-[var(--dz-ink)] sm:w-auto sm:max-w-[280px]"
                 >
                   {personalCard && (
                     <option value={personalCard.id}>
@@ -1385,7 +2081,7 @@ export function FuelingWorkspace({
                   )}
                   {user.cards.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.network} •••• {c.last4}
+                      {displayCardNetwork(c.network)} •••• {c.last4}
                     </option>
                   ))}
                 </select>
@@ -1412,6 +2108,67 @@ export function FuelingWorkspace({
             </div>
           </div>
 
+          {(user.cards.length > 1 || Boolean(personalCard)) && (
+            <div
+              data-testid="payment-method-chips"
+              className="flex flex-wrap gap-1.5"
+            >
+              {personalCard && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedCardId(personalCard.id)}
+                  className={`dz-focus inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-mono-tabular text-[11px] font-semibold transition-colors ${
+                    isPayingWithPersonalCard
+                      ? 'border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white'
+                      : 'border-[var(--dz-border)] bg-[var(--dz-surface)] text-[var(--dz-ink-secondary)] hover:border-[var(--dz-primary)] hover:text-[var(--dz-ink)]'
+                  }`}
+                >
+                  <span>Veltrix •••• {personalCard.last4}</span>
+                </button>
+              )}
+              {user.cards.map((c) => {
+                const selected = !isPayingWithPersonalCard && activeCard?.id === c.id;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setSelectedCardId(c.id)}
+                    className={`dz-focus inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-mono-tabular text-[11px] font-semibold transition-colors ${
+                      selected
+                        ? 'border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white'
+                        : 'border-[var(--dz-border)] bg-[var(--dz-surface)] text-[var(--dz-ink-secondary)] hover:border-[var(--dz-primary)] hover:text-[var(--dz-ink)]'
+                    }`}
+                  >
+                    <span>
+                      {displayCardNetwork(c.network)} •••• {c.last4}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {isGuest && (
+            <div
+              data-testid="fuel-guest-limit-notice"
+              className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[var(--dz-border-strong)] bg-[var(--dz-surface)] px-3.5 py-2.5 text-xs"
+            >
+              <span className="min-w-0 flex-1 text-[var(--dz-ink-secondary)]">
+                {t.guestPaymentLimitNote}
+              </span>
+              {onUpgradeFromGuest && (
+                <button
+                  type="button"
+                  data-testid="fuel-guest-upgrade-btn"
+                  onClick={onUpgradeFromGuest}
+                  className="dz-focus shrink-0 rounded-lg bg-[var(--dz-primary)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--dz-primary-hover)]"
+                >
+                  {t.guestSwitchToCardLink}
+                </button>
+              )}
+            </div>
+          )}
+
           {isPayingWithPersonalCard && personalCard ? (
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--dz-border)] pt-2 text-xs">
               <span className="text-[var(--dz-ink-secondary)]">
@@ -1428,7 +2185,7 @@ export function FuelingWorkspace({
                 >
                   {t.personalCardFrozenBadge} · {t.personalCardUnfreezeBtn}
                 </button>
-              ) : personalCard.balanceUzs < amountUzs ? (
+              ) : personalCard.balanceUzs < resolvedAmountUzs ? (
                 <button
                   type="button"
                   onClick={onGoToCards}
@@ -1449,27 +2206,115 @@ export function FuelingWorkspace({
               </button>
             </div>
           ) : null}
+          {isPersonalCardBlocked && personalCard && (
+            <div
+              role="alert"
+              data-testid="personal-card-blocker-alert"
+              className="dz-feedback-enter flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#F5C2C2] dark:border-[#7A2830] bg-[var(--dz-danger-bg)] px-3.5 py-2.5 text-xs font-semibold text-[var(--dz-danger)]"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>
+                  {isPersonalCardFrozen
+                    ? t.personalCardFrozenAlert
+                    : t.personalCardLowFundsAlert}
+                </span>
+              </div>
+              <button
+                type="button"
+                data-testid="personal-card-blocker-cta"
+                onClick={onGoToCards}
+                className="dz-focus shrink-0 rounded-lg bg-[var(--dz-danger)] px-3 py-1.5 text-xs font-bold text-white hover:opacity-90"
+              >
+                {isPersonalCardFrozen
+                  ? t.personalCardUnfreezeBtn
+                  : t.personalCardTopUpBtn}
+              </button>
+            </div>
+          )}
         </div>
+
+        {/* Pre-payment concise summary before Pay CTA */}
+        <div
+          data-testid="fuel-prepay-summary"
+          className="mt-4 rounded-2xl border border-[var(--dz-primary)]/25 bg-[var(--dz-surface-tint)]/55 px-4 py-3"
+        >
+          <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--dz-primary)]">
+            {t.prepaySummaryTitle}
+          </div>
+          <div className="mt-1 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-[var(--dz-ink)]">
+            <span className="font-semibold">
+              {localizeStationName(station.id, station.name)} · №{currentBay.number} · {fuelShortLabel(fuelCode)}
+            </span>
+            <span className="font-mono-tabular font-bold">
+              ≈ {animatedDisplayVolume.toFixed(2)} {fuelUnit(fuelCode)} · {formatMoney(Math.round(animatedDisplayAmount))}
+              {estimatedCashbackUzs > 0 && (
+                <span className="ml-2 text-[var(--dz-success)]">
+                  (+{formatMoney(estimatedCashbackUzs)})
+                </span>
+              )}
+            </span>
+          </div>
+        </div>
+
+        {requiresMetanExitConfirm && (
+          <label
+            htmlFor="metan-exit-confirm"
+            data-testid="metan-exit-confirm-box"
+            className={`dz-feedback-enter mt-4 flex cursor-pointer items-start gap-3 rounded-2xl border p-3.5 transition-colors ${
+              metanExitConfirmed
+                ? 'border-[#BCE3D3] dark:border-[#1E6B50] bg-[var(--dz-success-bg)]/75'
+                : 'border-amber-400/80 dark:border-amber-600/80 bg-amber-50 dark:bg-amber-950/60'
+            }`}
+          >
+            <input
+              id="metan-exit-confirm"
+              data-testid="metan-exit-confirm-checkbox"
+              type="checkbox"
+              checked={metanExitConfirmed}
+              onChange={(e) => {
+                setMetanExitConfirmed(e.target.checked);
+                if (error) setError(null);
+              }}
+              className="dz-focus mt-0.5 h-5 w-5 shrink-0 cursor-pointer accent-[var(--dz-primary)] rounded"
+            />
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-bold text-[var(--dz-ink)]">
+                {t.metanExitCheckboxLabel}
+              </span>
+              <span className="mt-0.5 block text-xs text-[var(--dz-ink-secondary)]">
+                {t.metanExitCheckboxHint}
+              </span>
+            </span>
+          </label>
+        )}
 
         <button
           type="button"
-          disabled={submitting}
+          data-testid="pay-from-car-btn"
+          disabled={
+            submitting ||
+            (requiresMetanExitConfirm && !metanExitConfirmed) ||
+            isPersonalCardBlocked ||
+            vehicleFuelProfile.powertrain === 'ev_only' ||
+            !currentBay?.available
+          }
           onClick={handlePayFromCar}
-          className="dz-focus dz-dark-active-glow group mt-4 flex h-12 w-full items-center justify-center gap-2.5 rounded-2xl bg-[var(--dz-primary)] px-6 text-base font-bold text-white shadow-sm hover:bg-[var(--dz-primary-hover)] hover:shadow-md hover:shadow-[var(--dz-primary)]/20 disabled:opacity-60"
+          className="dz-focus group mt-4 flex h-12 w-full items-center justify-center gap-2.5 rounded-xl bg-[var(--dz-primary)] px-6 text-base font-bold text-white transition-colors hover:bg-[var(--dz-primary-hover)] disabled:cursor-not-allowed disabled:opacity-50"
         >
-          <Fuel className="h-5 w-5 transition-transform duration-150 group-hover:scale-110" aria-hidden="true" />
-          <span>
+          <Fuel className="h-5 w-5" aria-hidden="true" />
+          <span className="font-mono-tabular">
             {submitting
               ? t.processingPayment
-              : `${t.payFromCarBtn} · ${formatMoney(amountUzs)}`}
+              : `${t.payFromCarBtn} · ${formatMoney(Math.round(animatedDisplayAmount))}`}
           </span>
         </button>
       </section>
 
       {/* Right 4 cols: In-car attendant assurance panel */}
       <aside className="dz-section-enter dz-stagger-1 flex min-w-0 flex-col gap-6 lg:col-span-4">
-        <div className="overflow-hidden rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface)] shadow-[var(--dz-shadow-sm)]">
-          <div className="relative h-48 w-full bg-[var(--dz-primary-deep)]">
+        <div className="overflow-hidden rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] shadow-[var(--dz-shadow-sm)]">
+          <div className="relative h-48 w-full bg-[#18181B]">
             <img
               src={heroStationImg}
               alt={localizeStationName(station.id, station.name)}
@@ -1478,10 +2323,10 @@ export function FuelingWorkspace({
             />
             <div
               aria-hidden="true"
-              className="absolute inset-0 bg-gradient-to-t from-[#092C63]/80 via-transparent to-transparent"
+              className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent"
             />
             <div className="absolute bottom-3 left-4 right-4 text-white">
-              <div className="text-xs text-blue-100">{localizeCity(station.city)}</div>
+              <div className="text-xs text-zinc-200">{localizeCity(station.city)}</div>
               <div className="font-display text-base font-bold">
                 {localizeStationName(station.id, station.name)}
               </div>
@@ -1517,7 +2362,9 @@ export function FuelingWorkspace({
                     <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--dz-surface-tint)] font-mono-tabular text-xs font-bold text-[var(--dz-primary)]">
                       1
                     </span>
-                    <span>{t.howStep1}</span>
+                    <span>
+                      {requiresMetanExitConfirm ? t.metanProfileSafetyWarning : t.howStep1}
+                    </span>
                   </li>
                   <li className="flex items-start gap-3">
                     <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--dz-surface-tint)] font-mono-tabular text-xs font-bold text-[var(--dz-primary)]">
@@ -1540,19 +2387,19 @@ export function FuelingWorkspace({
           </div>
         </div>
 
-        <div className="rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-primary-deep)] p-6 text-white">
-          <div className="flex items-center gap-2 text-xs font-semibold text-blue-200">
+        <div className="rounded-2xl border border-[#27272A] bg-[#18181B] p-6 text-white">
+          <div className="flex items-center gap-2 text-xs font-semibold text-zinc-400">
             <CarFront className="h-4 w-4 text-white" aria-hidden="true" />
             <span>{t.driverProfileActive}</span>
           </div>
           <div className="mt-2 font-display text-lg font-bold text-white">
             {localizePersonName(user.fullName)}
           </div>
-          <div className="mt-1 font-mono-tabular text-xs text-blue-100">
+          <div className="mt-1 font-mono-tabular text-xs text-zinc-300">
             {user.phone} · {localizeCarModel(user.carModel)} ({user.plateNumber})
           </div>
-          <div className="mt-4 flex items-center gap-2 border-t border-white/15 pt-4 text-xs text-blue-100">
-            <ShieldCheck className="h-4 w-4 shrink-0 text-white" aria-hidden="true" />
+          <div className="mt-4 flex items-center gap-2 border-t border-white/10 pt-4 text-xs text-zinc-300">
+            <ShieldCheck className="h-4 w-4 shrink-0 text-[#16A34A]" aria-hidden="true" />
             <span>
               {t.cardVerifiedText} (
               {isPayingWithPersonalCard
@@ -1566,12 +2413,12 @@ export function FuelingWorkspace({
         {/* Personal Music & Gemini Assistant Quick Deck */}
         <div
           data-testid="fuel-music-assistant-card"
-          className="rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-5 shadow-[var(--dz-shadow-sm)] space-y-3"
+          className="rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-5 shadow-[var(--dz-shadow-sm)] space-y-3"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <Headphones
-                className="h-4 w-4 shrink-0 text-[var(--dz-primary)]"
+                className="h-4 w-4 shrink-0 text-[var(--dz-primary)] dark:text-[#60A5FA]"
                 aria-hidden="true"
               />
               <span className="truncate text-xs font-bold text-[var(--dz-ink)]">
@@ -1580,7 +2427,7 @@ export function FuelingWorkspace({
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-2 rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-bg)] px-3 py-2.5">
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] px-3 py-2.5">
             <div className="min-w-0 flex-1">
               <p className="truncate text-xs font-semibold text-[var(--dz-ink)]">
                 {activeTrack ? localizeTrack(activeTrack).title : t.musicPreset1Title}
@@ -1621,7 +2468,7 @@ export function FuelingWorkspace({
               type="button"
               data-testid="open-assistant-studio-btn"
               onClick={onOpenAssistant}
-              className="dz-focus flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] px-3 py-2 text-xs font-semibold text-[var(--dz-primary)] hover:bg-[#DDEAFF] dark:hover:bg-[#1E3B6B]"
+              className="dz-focus flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface-tint)] px-3 py-2 text-xs font-semibold text-[var(--dz-primary)] dark:text-[#60A5FA] hover:border-[var(--dz-primary)]"
             >
               <Bot className="h-4 w-4" aria-hidden="true" />
               <span>{t.musicOpenStudioBtn}</span>
@@ -1629,6 +2476,123 @@ export function FuelingWorkspace({
           )}
         </div>
       </aside>
+
+      {qrModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="bay-qr-modal-title"
+          data-testid="bay-qr-scanner-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+        >
+          <div className="dz-panel-enter w-full max-w-md rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--dz-primary)]">
+                  <QrCode className="h-4 w-4" aria-hidden="true" />
+                  <span>
+                    №{currentBay.number} · {fuelShortLabel(fuelCode)}
+                  </span>
+                </div>
+                <h2
+                  id="bay-qr-modal-title"
+                  className="mt-1 font-display text-lg font-bold text-[var(--dz-ink)]"
+                >
+                  {t.bayQrScannerTitle}
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-[var(--dz-ink-secondary)]">
+                  {t.bayQrScannerSubtitle}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label={t.closeAria}
+                onClick={() => setQrModalOpen(false)}
+                className="dz-focus flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] text-[var(--dz-ink-muted)] hover:text-[var(--dz-ink)]"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="mt-5 flex flex-col items-center rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] p-5">
+              {/* Viewfinder corners around crisp white 25x25 QR SVG */}
+              <div className="relative p-3">
+                <span aria-hidden="true" className="absolute left-0 top-0 h-5 w-5 rounded-tl-lg border-l-4 border-t-4 border-[var(--dz-primary)]" />
+                <span aria-hidden="true" className="absolute right-0 top-0 h-5 w-5 rounded-tr-lg border-r-4 border-t-4 border-[var(--dz-primary)]" />
+                <span aria-hidden="true" className="absolute bottom-0 left-0 h-5 w-5 rounded-bl-lg border-b-4 border-l-4 border-[var(--dz-primary)]" />
+                <span aria-hidden="true" className="absolute bottom-0 right-0 h-5 w-5 rounded-br-lg border-b-4 border-r-4 border-[var(--dz-primary)]" />
+
+                <div className="relative overflow-hidden rounded-xl bg-white p-3 shadow-sm">
+                  <div
+                    aria-hidden="true"
+                    className="dz-qr-scanline pointer-events-none absolute inset-x-2 top-0 h-0.5 rounded-full bg-gradient-to-r from-transparent via-[#2563EB] to-transparent"
+                  />
+                  <svg
+                    data-testid="bay-scanner-qr-svg"
+                    viewBox={`0 0 ${scannerQrMatrix.length} ${scannerQrMatrix.length}`}
+                    className="h-40 w-40"
+                    role="img"
+                    aria-label={bayQrPayload}
+                  >
+                    <rect
+                      x={0}
+                      y={0}
+                      width={scannerQrMatrix.length}
+                      height={scannerQrMatrix.length}
+                      fill="#FFFFFF"
+                    />
+                    {scannerQrMatrix.map((row, r) =>
+                      row.map((dark, c) =>
+                        dark ? (
+                          <rect
+                            key={`${r}-${c}`}
+                            x={c}
+                            y={r}
+                            width={1}
+                            height={1}
+                            fill="#0F172A"
+                          />
+                        ) : null,
+                      ),
+                    )}
+                  </svg>
+                </div>
+              </div>
+
+              <div className="mt-3 w-full rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-3.5 py-2.5 text-center">
+                <div className="text-[11px] font-medium text-[var(--dz-ink-muted)]">
+                  {t.bayQrScannerPayloadLabel}
+                </div>
+                <div className="mt-0.5 font-mono-tabular text-xs font-bold text-[var(--dz-ink)] break-all">
+                  {bayQrPayload}
+                </div>
+                <div className="mt-1 font-mono-tabular text-xs font-semibold text-[var(--dz-primary)]">
+                  {t.bayCodeDemoHintPrefix}: {expectedBayCode}
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-5 flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setQrModalOpen(false)}
+                className="dz-focus h-11 flex-1 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-4 text-xs font-semibold text-[var(--dz-ink)] hover:bg-[var(--dz-surface-subtle)]"
+              >
+                {t.closeAria}
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-bay-qr-btn"
+                onClick={handleConfirmQrModal}
+                className="dz-focus flex h-11 flex-[2] items-center justify-center gap-2 rounded-xl bg-[var(--dz-primary)] px-4 text-xs font-bold text-white hover:bg-[var(--dz-primary-hover)]"
+              >
+                <Check className="h-4 w-4" aria-hidden="true" />
+                <span>{t.bayQrScannerConfirmBtn}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

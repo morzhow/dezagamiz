@@ -3,7 +3,7 @@ import type { FuelStation } from '../types/dezagamiz';
 export const UZBEKISTAN_STATIONS: FuelStation[] = [
   {
     id: 'st-tashkent-chilonzor',
-    name: 'dezagamiz АГНКС Чиланзар-14',
+    name: 'Veltrix АГНКС Чиланзар-14',
     city: 'Ташкент',
     address: 'ул. Бунёдкор, 42, Чиланзарский р-н',
     geocodeQuery: 'Bunyodkor shoh ko‘chasi 42, Chilonzor tumani, Toshkent, Uzbekistan',
@@ -42,7 +42,7 @@ export const UZBEKISTAN_STATIONS: FuelStation[] = [
   },
   {
     id: 'st-tashkent-yunusobod',
-    name: 'dezagamiz АГНКС Юнусабад-8',
+    name: 'Veltrix АГНКС Юнусабад-8',
     city: 'Ташкент',
     address: 'пр. Амира Темура, 118, Юнусабадский р-н',
     geocodeQuery: 'Amir Temur shoh ko‘chasi 118, Yunusobod tumani, Toshkent, Uzbekistan',
@@ -81,7 +81,7 @@ export const UZBEKISTAN_STATIONS: FuelStation[] = [
   },
   {
     id: 'st-tashkent-sergeli',
-    name: 'dezagamiz Сергели-Авто',
+    name: 'Veltrix Сергели-Авто',
     city: 'Ташкент',
     address: 'ул. Янги Сергели, 19, Сергелийский р-н',
     geocodeQuery: 'Yangi Sergeli ko‘chasi 19, Sergeli tumani, Toshkent, Uzbekistan',
@@ -110,7 +110,7 @@ export const UZBEKISTAN_STATIONS: FuelStation[] = [
   },
   {
     id: 'st-samarkand-m39',
-    name: 'dezagamiz Самарканд М-39',
+    name: 'Veltrix Самарканд М-39',
     city: 'Самарканд',
     address: 'Трасса М-39, км 1082, въезд в Самарканд',
     geocodeQuery: 'M39 Highway, Samarkand, Uzbekistan',
@@ -140,7 +140,7 @@ export const UZBEKISTAN_STATIONS: FuelStation[] = [
   },
   {
     id: 'st-bukhara-center',
-    name: 'dezagamiz Бухара Гиждуван',
+    name: 'Veltrix Бухара Гиждуван',
     city: 'Бухара',
     address: 'ул. Гиждуванская, 74, Бухара',
     geocodeQuery: 'Gijduvan Street 74, Bukhara, Uzbekistan',
@@ -168,7 +168,7 @@ export const UZBEKISTAN_STATIONS: FuelStation[] = [
   },
   {
     id: 'st-fergana-ring',
-    name: 'dezagamiz Фергана Кольцо',
+    name: 'Veltrix Фергана Кольцо',
     city: 'Фергана',
     address: 'Малая кольцевая дорога, 12, Фергана',
     geocodeQuery: 'Kichik halqa yo‘li 12, Fergana, Uzbekistan',

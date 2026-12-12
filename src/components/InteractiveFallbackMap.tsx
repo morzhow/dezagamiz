@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Crosshair,
   ExternalLink,
   Globe,
   Minus,
   Navigation,
   Plus,
+  ShieldCheck,
   X,
 } from 'lucide-react';
 import { fetchServerDrivingRoute } from '../api/client';
@@ -16,6 +18,7 @@ import {
   formatCoordinates,
   formatSpeedKmh,
   getEffectiveQueueLevel,
+  isFuelEnabledOnStation,
   latLngToWorldPoint,
   shouldRefreshOrigin,
   worldPointToLatLng,
@@ -534,10 +537,10 @@ export function InteractiveFallbackMap({
         isDragging ? 'cursor-grabbing' : 'cursor-grab'
       } ${
         mapLayerMode === 'satellite'
-          ? 'bg-[#0C1D19]'
+          ? 'bg-[#09090B]'
           : isDark
-            ? 'bg-[#0D1E3A]'
-            : 'bg-[#E8EFFA]'
+            ? 'bg-[#18181B]'
+            : 'bg-[#F1F5F9]'
       }`}
       data-map-layer={mapLayerMode}
       style={{ touchAction: 'none' }}
@@ -559,7 +562,7 @@ export function InteractiveFallbackMap({
             <path
               d="M 48 0 L 0 0 0 48"
               fill="none"
-              stroke={isDark ? '#1E3A68' : '#C3D4EC'}
+              stroke={isDark ? '#27272A' : '#CBD5E1'}
               strokeWidth="1"
             />
           </pattern>
@@ -628,7 +631,7 @@ export function InteractiveFallbackMap({
           <polyline
             points={routeSvgPoints}
             fill="none"
-            stroke={isDark ? '#071122' : '#FFFFFF'}
+            stroke={isDark ? '#09090B' : '#FFFFFF'}
             strokeWidth={8}
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -637,7 +640,7 @@ export function InteractiveFallbackMap({
           <polyline
             points={routeSvgPoints}
             fill="none"
-            stroke="#0B57D0"
+            stroke="#2563EB"
             strokeWidth={4.5}
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -679,7 +682,7 @@ export function InteractiveFallbackMap({
                   width: `${accuracyRadiusPx * 2}px`,
                   height: `${accuracyRadiusPx * 2}px`,
                 }}
-                className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[#0B57D0]/45 bg-[#0B57D0]/12 transition-all duration-300"
+                className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[#2563EB]/45 bg-[#2563EB]/12 transition-all duration-300"
               />
             )}
             {driverLocation?.isLive ? (
@@ -696,18 +699,18 @@ export function InteractiveFallbackMap({
                   >
                     <path
                       d="M32 32 L18 6 A28 28 0 0 1 46 6 Z"
-                      fill="rgba(11, 87, 208, 0.28)"
-                      stroke="rgba(11, 87, 208, 0.7)"
+                      fill="rgba(37, 99, 235, 0.24)"
+                      stroke="rgba(37, 99, 235, 0.7)"
                       strokeWidth="1.2"
                     />
                   </svg>
                 )}
                 <span
                   aria-hidden="true"
-                  className="absolute h-10 w-10 animate-ping rounded-full bg-[#0B57D0]/35"
+                  className="absolute h-10 w-10 animate-ping rounded-full bg-[#2563EB]/30"
                 />
-                <span className="relative inline-flex items-center gap-1 rounded-full border-2 border-white bg-[#092C63] px-2.5 py-1 text-[11px] font-bold text-white shadow-md whitespace-nowrap">
-                  <span className="h-2 w-2 rounded-full bg-[#22C55E]" />
+                <span className="relative inline-flex items-center gap-1 rounded-full border-2 border-white bg-[#18181B] px-2.5 py-1 text-[11px] font-bold text-white shadow-md whitespace-nowrap">
+                  <span className="h-2 w-2 rounded-full bg-[#16A34A]" />
                   <span>{t.driverMarkerSelf} · LIVE</span>
                   {speedLabel && (
                     <span className="font-mono-tabular text-[10px] text-[#93C5FD]">
@@ -717,7 +720,7 @@ export function InteractiveFallbackMap({
                 </span>
               </div>
             ) : (
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-full border-2 border-white bg-[#092C63] text-xs font-bold text-white shadow-md">
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-full border-2 border-white bg-[#18181B] text-xs font-bold text-white shadow-md">
                 {t.driverMarkerSelf}
               </span>
             )}
@@ -744,11 +747,11 @@ export function InteractiveFallbackMap({
         const bgClass = isMaint
           ? 'bg-[#64748B] opacity-75'
           : isTarget
-            ? 'bg-[#0A7E42] scale-110 ring-4 ring-[#0A7E42]/25'
+            ? 'bg-[#16A34A] scale-110 ring-4 ring-[#16A34A]/25'
             : isBusy
               ? 'bg-[#D97706] ring-2 ring-[#D97706]/30'
               : matches || isSelected
-                ? 'bg-[#0B57D0] ring-2 ring-[#0B57D0]/20'
+                ? 'bg-[#2563EB] ring-2 ring-[#2563EB]/20'
                 : 'bg-[#64748B]';
 
         return (
@@ -786,10 +789,14 @@ export function InteractiveFallbackMap({
       })}
 
       {/* Floating Station Details Card */}
-      {popupStation && (
+      {popupStation && (() => {
+        const hasActiveMetan =
+          Boolean(popupStation.prices.metan) &&
+          isFuelEnabledOnStation(popupStation, 'metan');
+        return (
         <div
           data-testid="fallback-station-popup"
-          className="dz-panel-enter absolute bottom-8 left-3 right-3 z-30 max-w-xs rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-3.5 shadow-[var(--dz-shadow-card)] sm:right-auto"
+          className="dz-panel-enter absolute bottom-8 left-3 right-3 z-30 max-w-sm rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-3.5 shadow-[var(--dz-shadow-card)] sm:right-auto"
         >
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
@@ -805,7 +812,7 @@ export function InteractiveFallbackMap({
               type="button"
               onClick={() => setPopupStationId(null)}
               aria-label={t.closeAria}
-              className="dz-focus rounded-lg p-1 text-[var(--dz-ink-muted)] hover:bg-[var(--dz-surface-tint)] hover:text-[var(--dz-ink)]"
+              className="dz-focus flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--dz-ink-muted)] hover:bg-[var(--dz-surface-tint)] hover:text-[var(--dz-ink)]"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -817,8 +824,8 @@ export function InteractiveFallbackMap({
                 popupStation.operationalStatus === 'maintenance'
                   ? 'bg-[var(--dz-danger-bg)] text-[var(--dz-danger)]'
                   : popupStation.operationalStatus === 'busy'
-                    ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
-                    : 'bg-[#E9F7EF] dark:bg-[#0D2B22] text-[#0A7E42] dark:text-[#34D399]'
+                    ? 'bg-[var(--dz-warn-bg)] text-[var(--dz-warn)]'
+                    : 'bg-[var(--dz-success-bg)] text-[var(--dz-success)]'
               }`}
             >
               {popupStation.operationalStatus === 'maintenance'
@@ -839,19 +846,55 @@ export function InteractiveFallbackMap({
                 })()}
               </span>
             )}
+            <span className="font-mono-tabular text-[var(--dz-success)]">
+              {t.freeBaysCount}: {popupStation.freeBaysForFuel}/{popupStation.bays.length}
+            </span>
           </div>
 
-          <div className="mt-2 flex items-center justify-between gap-2 text-[11px]">
-            <span className="font-mono-tabular text-[var(--dz-ink-muted)]">
-              {formatCoordinates(popupStation.lat, popupStation.lng)}
-            </span>
-            {popupStation.prices[popupFuelCode] && (
-              <span className="font-mono-tabular font-bold text-[var(--dz-primary)]">
-                {fuelShortLabel(popupFuelCode)}:{' '}
-                {formatMoney(popupStation.prices[popupFuelCode] as number)} /{' '}
-                {fuelUnit(popupFuelCode)}
-              </span>
+          {/* All available fuel types and prices */}
+          <div className="mt-2 grid grid-cols-2 gap-1.5">
+            {(['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]).map((code) => {
+              const price = popupStation.prices[code];
+              if (!price) return null;
+              const enabled = isFuelEnabledOnStation(popupStation, code);
+              const isHighlighted = enabled && code === popupFuelCode;
+              return (
+                <div
+                  key={code}
+                  className={`flex items-center justify-between gap-1 rounded-lg border px-2 py-1 text-[10px] ${
+                    !enabled
+                      ? 'border-[var(--dz-border)] bg-[var(--dz-bg)] opacity-50 line-through'
+                      : isHighlighted
+                        ? 'border-[var(--dz-primary)]/40 bg-[var(--dz-surface-tint)] font-bold text-[var(--dz-primary)] dark:text-[#60A5FA]'
+                        : 'border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] text-[var(--dz-ink)]'
+                  }`}
+                >
+                  <span className="truncate font-semibold">{fuelShortLabel(code)}</span>
+                  <span className="font-mono-tabular shrink-0 font-bold">
+                    {enabled ? formatMoney(price) : t.creatorFuelOff}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Safety rule reminder */}
+          <div
+            data-testid="fallback-popup-safety-note"
+            className={`mt-2 flex items-start gap-1.5 rounded-xl border px-2.5 py-1.5 text-[10px] leading-snug font-semibold ${
+              hasActiveMetan
+                ? 'border-amber-400/70 bg-amber-50 text-amber-950 dark:border-amber-700/70 dark:bg-amber-950/60 dark:text-amber-100'
+                : 'border-[var(--dz-border)] bg-[var(--dz-success-bg)] text-[var(--dz-success)]'
+            }`}
+          >
+            {hasActiveMetan ? (
+              <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+            ) : (
+              <ShieldCheck className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
             )}
+            <span>
+              {hasActiveMetan ? t.stationMetanSafetyReminder : t.stationCabinSafetyAllowed}
+            </span>
           </div>
 
           <div className="mt-2.5 flex items-center gap-1.5">
@@ -864,7 +907,7 @@ export function InteractiveFallbackMap({
                   fuelFilter !== 'all' ? fuelFilter : undefined,
                 )
               }
-              className="dz-focus inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[var(--dz-primary)] px-2.5 py-2 text-xs font-semibold text-white hover:bg-[var(--dz-primary-hover)] disabled:opacity-50"
+              className="dz-focus inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[var(--dz-primary)] px-2.5 text-xs font-semibold text-white hover:bg-[var(--dz-primary-hover)] disabled:opacity-50"
             >
               <Navigation className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{t.refuelHereBtn}</span>
@@ -879,7 +922,7 @@ export function InteractiveFallbackMap({
                 rel="noopener noreferrer"
                 title={t.openGoogleMapsBtn}
                 aria-label={t.openGoogleMapsBtn}
-                className="dz-focus inline-flex items-center justify-center rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-2.5 py-2 text-xs font-semibold text-[var(--dz-ink)] hover:border-[var(--dz-primary)] hover:text-[var(--dz-primary)]"
+                className="dz-focus inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] text-xs font-semibold text-[var(--dz-ink)] hover:border-[var(--dz-primary)] hover:text-[var(--dz-primary)]"
               >
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
               </a>
@@ -889,7 +932,7 @@ export function InteractiveFallbackMap({
                 type="button"
                 data-testid="fallback-popup-360-btn"
                 onClick={() => onOpen360(popupStation)}
-                className="dz-focus inline-flex items-center justify-center gap-1 rounded-xl border border-[var(--dz-primary)]/40 bg-[var(--dz-surface-tint)] px-2.5 py-2 text-xs font-bold text-[var(--dz-primary)] hover:bg-[#D8E7FE] dark:hover:bg-[#1E3B6B]"
+                className="dz-focus inline-flex h-10 items-center justify-center gap-1 rounded-xl border border-[var(--dz-primary)]/40 bg-[var(--dz-surface-tint)] px-2.5 text-xs font-bold text-[var(--dz-primary)] dark:text-[#60A5FA] hover:bg-[var(--dz-primary)]/15"
                 title={t.mapView360Btn}
               >
                 <Globe className="h-3.5 w-3.5" aria-hidden="true" />
@@ -898,7 +941,8 @@ export function InteractiveFallbackMap({
             )}
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Map Controls: External Google Maps + Zoom + Recenter */}
       <div className="absolute right-3 top-[92px] sm:top-3 z-20 flex flex-col items-end gap-2">
@@ -955,8 +999,8 @@ export function InteractiveFallbackMap({
             aria-label={t.mapFollowDriverBtn}
             className={`dz-focus flex h-8 w-8 items-center justify-center border-t border-[var(--dz-border)] transition-colors ${
               followDriver && driverLocation?.isLive
-                ? 'bg-[#E9F7EF] dark:bg-[#0D2B22] text-[#0A7E42] dark:text-[#34D399]'
-                : 'text-[var(--dz-primary)] hover:bg-[var(--dz-surface-tint)]'
+                ? 'bg-[var(--dz-success-bg)] text-[var(--dz-success)]'
+                : 'text-[var(--dz-primary)] dark:text-[#60A5FA] hover:bg-[var(--dz-surface-tint)]'
             }`}
           >
             <Crosshair className="h-3.5 w-3.5" aria-hidden="true" />

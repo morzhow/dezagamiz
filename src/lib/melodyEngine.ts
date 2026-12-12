@@ -86,7 +86,7 @@ export const PRESET_MELODIES: PersonalTrack[] = [
   },
   {
     id: 'preset-dezagamiz-chime',
-    title: 'Сигнал заправки dezagamiz',
+    title: 'Сигнал заправки Veltrix',
     subtitle: 'Фирменный хрустальный перезвон умного салона',
     kind: 'melody',
     source: 'preset',

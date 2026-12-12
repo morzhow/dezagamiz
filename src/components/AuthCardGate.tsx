@@ -19,8 +19,10 @@ import {
   enterGuestMode,
   loginWithPhone,
   registerAndBindCard,
+  sendSmsCode,
   switchCreatorRole,
   unlockCreatorSection,
+  verifySmsCodeWithServer,
 } from '../api/client';
 import {
   CAR_MODEL_SUGGESTIONS,
@@ -36,7 +38,7 @@ import {
   validateUzbekPlate,
 } from '../lib/dezagamiz';
 import { useI18n } from '../lib/i18n';
-import type { AccessRole, FuelCode, SessionPayload } from '../types/dezagamiz';
+import type { AccessRole, AdminProfileRole, FuelCode, SessionPayload } from '../types/dezagamiz';
 import { AppIcon } from './AppIcon';
 import { BankCardPreview } from './BankCardPreview';
 import { BrandLogo } from './BrandLogo';
@@ -50,7 +52,6 @@ interface AuthCardGateProps {
   secretAdminUnlocked?: boolean;
   onExitSecretAdmin?: () => void;
   guestExpiredNotice?: boolean;
-  onOpenShowcase?: () => void;
 }
 
 export function AuthCardGate({
@@ -59,7 +60,6 @@ export function AuthCardGate({
   secretAdminUnlocked = false,
   onExitSecretAdmin,
   guestExpiredNotice = false,
-  onOpenShowcase,
 }: AuthCardGateProps) {
   const { t, fuelShortLabel, localizeCardError } = useI18n();
   const [secretRevealed, setSecretRevealed] = useState(
@@ -73,7 +73,6 @@ export function AuthCardGate({
   const [regGasWarning, setRegGasWarning] = useState<string | null>(null);
   const gateLogoClicksRef = useRef(0);
   const gateLogoTimerRef = useRef<number | null>(null);
-  const gateShowcaseDebounceRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (secretAdminUnlocked || initialMode === 'creator') {
@@ -89,9 +88,6 @@ export function AuthCardGate({
       if (gateLogoTimerRef.current !== null) {
         window.clearTimeout(gateLogoTimerRef.current);
       }
-      if (gateShowcaseDebounceRef.current !== null) {
-        window.clearTimeout(gateShowcaseDebounceRef.current);
-      }
     };
   }, []);
 
@@ -99,10 +95,6 @@ export function AuthCardGate({
     if (gateLogoTimerRef.current !== null) {
       window.clearTimeout(gateLogoTimerRef.current);
       gateLogoTimerRef.current = null;
-    }
-    if (gateShowcaseDebounceRef.current !== null) {
-      window.clearTimeout(gateShowcaseDebounceRef.current);
-      gateShowcaseDebounceRef.current = null;
     }
     const next = gateLogoClicksRef.current + 1;
     if (next >= 5) {
@@ -113,32 +105,29 @@ export function AuthCardGate({
       return;
     }
     gateLogoClicksRef.current = next;
-    if (next === 3 && onOpenShowcase) {
-      gateShowcaseDebounceRef.current = window.setTimeout(() => {
-        gateShowcaseDebounceRef.current = null;
-        gateLogoClicksRef.current = 0;
-        if (gateLogoTimerRef.current !== null) {
-          window.clearTimeout(gateLogoTimerRef.current);
-          gateLogoTimerRef.current = null;
-        }
-        onOpenShowcase();
-      }, 360);
-    }
     gateLogoTimerRef.current = window.setTimeout(() => {
       gateLogoClicksRef.current = 0;
       gateLogoTimerRef.current = null;
     }, 2500);
   }
-  const [step, setStep] = useState<1 | 2>(1);
+  const [step, setStep] = useState<1 | 2 | 3>(1);
 
   // Step 1: Driver & Vehicle registration
   const [fullName, setFullName] = useState('');
-  const [phone, setPhone] = useState('+998 ');
   const [carModel, setCarModel] = useState('');
   const [plateNumber, setPlateNumber] = useState('');
   const [preferredFuel, setPreferredFuel] = useState<FuelCode>('metan');
 
-  // Step 2: Credit / Bank card binding
+  // Step 2: Phone & SMS verification
+  const [phone, setPhone] = useState('+998 ');
+  const [smsSent, setSmsSent] = useState(false);
+  const [smsInput, setSmsInput] = useState('');
+  const [resendTimer, setResendTimer] = useState(0);
+  const [isSendingSms, setIsSendingSms] = useState(false);
+  const [isVerifyingSms, setIsVerifyingSms] = useState(false);
+  const [isPhoneVerified, setIsPhoneVerified] = useState(false);
+
+  // Step 3: Credit / Bank card binding
   const [cardNumber, setCardNumber] = useState('');
   const [expiry, setExpiry] = useState('');
   const [holderName, setHolderName] = useState('');
@@ -151,9 +140,22 @@ export function AuthCardGate({
   const [creatorCode, setCreatorCode] = useState('');
   const [showCreatorCode, setShowCreatorCode] = useState(false);
   const [creatorVerified, setCreatorVerified] = useState(false);
+  const [verifiedAdminProfileRole, setVerifiedAdminProfileRole] =
+    useState<AdminProfileRole | null>(null);
+  const [availableAdminRoles, setAvailableAdminRoles] = useState<
+    AdminProfileRole[]
+  >([]);
 
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (resendTimer <= 0) return;
+    const id = window.setInterval(() => {
+      setResendTimer((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [resendTimer]);
 
   const detectedNetwork = detectCardNetwork(cardNumber);
 
@@ -163,10 +165,6 @@ export function AuthCardGate({
 
     if (fullName.trim().length < 2) {
       setError(t.errEnterFullName);
-      return;
-    }
-    if (!validateUzbekPhone(phone)) {
-      setError(t.errEnterUzPhone);
       return;
     }
     if (carModel.trim().length < 2) {
@@ -184,9 +182,73 @@ export function AuthCardGate({
     setStep(2);
   }
 
-  async function handleStep2Submit(e: FormEvent) {
+  async function handleSendSms() {
+    setError(null);
+    const cleanPhone = phone.replace(/\D/g, '');
+    if (cleanPhone.length < 9 || !validateUzbekPhone(phone)) {
+      setError(t.errEnterUzPhone);
+      return;
+    }
+
+    setIsSendingSms(true);
+    try {
+      await sendSmsCode(`+${cleanPhone}`);
+      setSmsInput('');
+      setSmsSent(true);
+      setIsPhoneVerified(false);
+      setResendTimer(60);
+    } catch {
+      setError(t.errSmsSendFailed);
+    } finally {
+      setIsSendingSms(false);
+    }
+  }
+
+  async function handleVerifySmsSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    const cleanPhone = phone.replace(/\D/g, '');
+    if (cleanPhone.length < 9 || !validateUzbekPhone(phone)) {
+      setError(t.errEnterUzPhone);
+      return;
+    }
+    if (!smsSent) {
+      setError(t.errSendSmsFirst);
+      return;
+    }
+    if (smsInput.trim().length < 4) {
+      setError(t.errEnterSmsCode);
+      return;
+    }
+
+    setIsVerifyingSms(true);
+    try {
+      const result = await verifySmsCodeWithServer(
+        `+${cleanPhone}`,
+        smsInput.trim(),
+      );
+      if (!result.ok || !result.verified) {
+        setError(t.errSmsCodeInvalid);
+        return;
+      }
+      setIsPhoneVerified(true);
+      setStep(3);
+    } catch {
+      setError(t.errSmsVerifyNetworkFailed);
+    } finally {
+      setIsVerifyingSms(false);
+    }
+  }
+
+  async function handleStep3Submit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+
+    if (!isPhoneVerified) {
+      setError(t.errVerifyPhoneFirst);
+      setStep(2);
+      return;
+    }
 
     const cardCheck = validateCardNumber(cardNumber);
     if (!cardCheck.valid) {
@@ -269,22 +331,35 @@ export function AuthCardGate({
     setError(null);
     setSubmitting(true);
     try {
-      await unlockCreatorSection(creatorCode, 'admin');
+      const res = await unlockCreatorSection(creatorCode, 'admin');
+      const resolvedRole = res.adminProfileRole ?? 'boss';
+      setVerifiedAdminProfileRole(resolvedRole);
+      setAvailableAdminRoles(
+        res.availableAdminRoles && res.availableAdminRoles.length > 0
+          ? res.availableAdminRoles
+          : [resolvedRole],
+      );
       setCreatorVerified(true);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : t.errCreatorCodeInvalid,
-      );
+      const apiErr = err as { errorCode?: string; status?: number };
+      if (apiErr?.errorCode === 'INVALID_CREATOR_CODE' || apiErr?.status === 403) {
+        setError(t.errCreatorCodeInvalid);
+      } else {
+        setError(err instanceof Error ? err.message : t.errCreatorCodeInvalid);
+      }
     } finally {
       setSubmitting(false);
     }
   }
 
-  async function handleChooseCreatorRole(role: AccessRole) {
+  async function handleChooseCreatorRole(
+    role: AccessRole,
+    adminProfileRole?: AdminProfileRole,
+  ) {
     setError(null);
     setSubmitting(true);
     try {
-      const payload = await switchCreatorRole(role);
+      const payload = await switchCreatorRole(role, adminProfileRole);
       onSuccess(payload);
     } catch (err) {
       setError(
@@ -292,6 +367,20 @@ export function AuthCardGate({
       );
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  function getRoleMeta(role: AdminProfileRole) {
+    switch (role) {
+      case 'admin':
+        return { title: t.adminRoleDirectorTitle, scope: t.adminRoleDirectorScope };
+      case 'operator':
+        return { title: t.adminRoleOperatorTitle, scope: t.adminRoleOperatorScope };
+      case 'moderator':
+        return { title: t.adminRoleJuryTitle, scope: t.adminRoleJuryScope };
+      case 'boss':
+      default:
+        return { title: t.adminRoleSuperAdminTitle, scope: t.adminRoleSuperAdminScope };
     }
   }
 
@@ -329,71 +418,92 @@ export function AuthCardGate({
         </div>
       </header>
 
-      <main className="mx-auto grid max-w-7xl grid-cols-1 items-stretch gap-8 px-4 py-6 sm:px-8 lg:grid-cols-12 lg:py-8">
-        {/* Left column: Blue & White architectural showcase */}
-        <section className="dz-section-enter flex flex-col justify-between overflow-hidden rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-primary-deep)] text-white lg:col-span-6">
-          <div className="p-6 sm:p-10">
-            <p className="text-sm font-semibold text-blue-200">
+      <main className="mx-auto grid max-w-7xl grid-cols-1 items-stretch gap-8 px-4 py-6 sm:px-8 lg:grid-cols-12 lg:py-10">
+        {/* Left column: Clean modern architectural showcase */}
+        <section className="dz-section-enter flex flex-col justify-between overflow-hidden rounded-2xl border border-[#27272A] bg-[#18181B] text-white lg:col-span-6">
+          <div className="p-6 sm:p-8 lg:p-10">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#60A5FA]">
               {t.heroEyebrow}
             </p>
-            <h1 className="mt-3 font-display text-3xl font-bold leading-tight text-white sm:text-4xl">
+            <h1 className="mt-3 text-3xl font-bold leading-tight text-white sm:text-4xl">
               {t.heroTitle}
             </h1>
-            <p className="mt-4 max-w-xl text-base leading-relaxed text-blue-100">
+            <p className="mt-4 max-w-xl text-base leading-relaxed text-zinc-300">
               {t.heroSubtitle}
             </p>
 
-            <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <div className="rounded-2xl border border-white/15 bg-white/10 p-4">
-                <div className="font-mono-tabular text-xs font-semibold text-blue-200">
+            <div className="mt-8 grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+              <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-4">
+                <div className="font-mono-tabular text-xs font-semibold text-[#60A5FA]">
                   {t.step1Label}
                 </div>
                 <div className="mt-1.5 text-sm font-semibold text-white">
                   {t.step1Title}
                 </div>
-                <p className="mt-1 text-xs leading-relaxed text-blue-100/85">
+                <p className="mt-1 text-xs leading-relaxed text-zinc-400">
                   {t.step1Desc}
                 </p>
               </div>
-              <div className="rounded-2xl border border-white/15 bg-white/10 p-4">
-                <div className="font-mono-tabular text-xs font-semibold text-blue-200">
+              <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-4">
+                <div className="font-mono-tabular text-xs font-semibold text-[#60A5FA]">
                   {t.step2Label}
                 </div>
                 <div className="mt-1.5 text-sm font-semibold text-white">
                   {t.step2Title}
                 </div>
-                <p className="mt-1 text-xs leading-relaxed text-blue-100/85">
+                <p className="mt-1 text-xs leading-relaxed text-zinc-400">
                   {t.step2Desc}
                 </p>
               </div>
-              <div className="rounded-2xl border border-white/15 bg-white/10 p-4">
-                <div className="font-mono-tabular text-xs font-semibold text-blue-200">
+              <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-4">
+                <div className="font-mono-tabular text-xs font-semibold text-[#60A5FA]">
                   {t.step3Label}
                 </div>
                 <div className="mt-1.5 text-sm font-semibold text-white">
                   {t.step3Title}
                 </div>
-                <p className="mt-1 text-xs leading-relaxed text-blue-100/85">
+                <p className="mt-1 text-xs leading-relaxed text-zinc-400">
                   {t.step3Desc}
                 </p>
               </div>
             </div>
+
+            {/* Fuel safety distinction badges: Methane (exit car) vs Propane/Petrol (stay in cabin) */}
+            <div
+              data-testid="landing-safety-badges"
+              className="mt-6 space-y-2.5 rounded-xl border border-zinc-800 bg-zinc-900/70 p-4 text-xs leading-relaxed"
+            >
+              <div className="flex items-start gap-2.5 font-semibold text-amber-300">
+                <AlertTriangle
+                  className="mt-0.5 h-4 w-4 shrink-0 text-amber-400"
+                  aria-hidden="true"
+                />
+                <span>{t.heroSafetyMetanBadge}</span>
+              </div>
+              <div className="flex items-start gap-2.5 border-t border-zinc-800 pt-2.5 text-emerald-300">
+                <ShieldCheck
+                  className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400"
+                  aria-hidden="true"
+                />
+                <span>{t.heroSafetyCabinBadge}</span>
+              </div>
+            </div>
           </div>
 
-          <div className="relative mt-2 h-60 w-full overflow-hidden border-t border-white/15 bg-[#082452] sm:h-72">
+          <div className="relative mt-2 h-60 w-full overflow-hidden border-t border-zinc-800 bg-zinc-900 sm:h-72">
             <img
               src={heroStationImg}
               alt={t.heroImageAlt}
               referrerPolicy="no-referrer"
-              className="h-full w-full object-cover transition-transform duration-500 ease-out hover:scale-[1.03]"
+              className="h-full w-full object-cover transition-transform duration-500 ease-out hover:scale-[1.02]"
             />
             <div
               aria-hidden="true"
-              className="absolute inset-0 bg-gradient-to-t from-[#092C63]/85 via-[#092C63]/20 to-transparent"
+              className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent"
             />
             <div className="absolute bottom-4 left-6 right-6 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-white">
               <span>{t.heroCities}</span>
-              <span className="font-mono-tabular text-blue-100">
+              <span className="font-mono-tabular text-zinc-200">
                 {t.heroPriceFrom}
               </span>
             </div>
@@ -401,11 +511,11 @@ export function AuthCardGate({
         </section>
 
         {/* Right column: Mandatory Registration & Card Gate + 3-Day Guest + Creator */}
-        <section className="dz-card-enter dz-stagger-1 flex flex-col justify-start rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-card)] sm:p-8 lg:col-span-6">
+        <section className="dz-card-enter dz-stagger-1 flex flex-col justify-start rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-card)] sm:p-8 lg:col-span-6">
           {guestExpiredNotice && (
             <div
               role="alert"
-              className="dz-feedback-enter mb-4 rounded-xl border border-[#F5C2C2] dark:border-[#7A2830] bg-[var(--dz-danger-bg)] px-4 py-3 text-sm font-medium text-[var(--dz-danger)]"
+              className="dz-feedback-enter mb-4 rounded-xl border border-[var(--dz-danger)]/30 bg-[var(--dz-danger-bg)] px-4 py-3 text-sm font-medium text-[var(--dz-danger)]"
             >
               {t.guestExpiredNotice}
             </div>
@@ -426,9 +536,9 @@ export function AuthCardGate({
                   setMode('register');
                   setError(null);
                 }}
-                className={`min-h-[42px] rounded-lg px-2 py-2 text-xs font-semibold transition-all duration-200 whitespace-nowrap ${
+                className={`min-h-[42px] rounded-lg px-2 py-2 text-xs font-semibold transition-all duration-150 whitespace-nowrap ${
                   mode === 'register'
-                    ? 'dz-dark-active-glow bg-[var(--dz-surface)] text-[var(--dz-primary)] shadow-sm'
+                    ? 'bg-[var(--dz-surface)] text-[var(--dz-primary)] dark:text-[#60A5FA] shadow-xs'
                     : 'text-[var(--dz-ink-secondary)] hover:text-[var(--dz-ink)]'
                 }`}
               >
@@ -442,9 +552,9 @@ export function AuthCardGate({
                   setMode('login');
                   setError(null);
                 }}
-                className={`min-h-[42px] rounded-lg px-2 py-2 text-xs font-semibold transition-all duration-200 whitespace-nowrap ${
+                className={`min-h-[42px] rounded-lg px-2 py-2 text-xs font-semibold transition-all duration-150 whitespace-nowrap ${
                   mode === 'login'
-                    ? 'dz-dark-active-glow bg-[var(--dz-surface)] text-[var(--dz-primary)] shadow-sm'
+                    ? 'bg-[var(--dz-surface)] text-[var(--dz-primary)] dark:text-[#60A5FA] shadow-xs'
                     : 'text-[var(--dz-ink-secondary)] hover:text-[var(--dz-ink)]'
                 }`}
               >
@@ -458,9 +568,9 @@ export function AuthCardGate({
                   setMode('guest');
                   setError(null);
                 }}
-                className={`min-h-[42px] rounded-lg px-2 py-2 text-xs font-semibold transition-all duration-200 whitespace-nowrap ${
+                className={`min-h-[42px] rounded-lg px-2 py-2 text-xs font-semibold transition-all duration-150 whitespace-nowrap ${
                   mode === 'guest'
-                    ? 'dz-dark-active-glow bg-[var(--dz-surface)] text-[var(--dz-primary)] shadow-sm'
+                    ? 'bg-[var(--dz-surface)] text-[var(--dz-primary)] dark:text-[#60A5FA] shadow-xs'
                     : 'text-[var(--dz-ink-secondary)] hover:text-[var(--dz-ink)]'
                 }`}
               >
@@ -475,45 +585,65 @@ export function AuthCardGate({
           >
           {mode === 'register' ? (
             <div className="mt-6">
-              {/* Step progress bar */}
-              <div className="flex items-center justify-between gap-4 border-b border-[var(--dz-border)] pb-4">
-                <div className="flex items-center gap-3">
+              {/* 3-Step progress bar */}
+              <div className="grid grid-cols-3 gap-2 border-b border-[var(--dz-border)] pb-4">
+                <div className="flex items-center gap-2 min-w-0">
                   <span
-                    className={`flex h-8 w-8 items-center justify-center rounded-full font-mono-tabular text-xs font-bold ${
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full font-mono-tabular text-xs font-bold ${
                       step === 1
                         ? 'bg-[var(--dz-primary)] text-white'
                         : 'bg-[var(--dz-success-bg)] text-[var(--dz-success)]'
                     }`}
                   >
-                    {step > 1 ? <Check className="h-4 w-4" /> : '1'}
+                    {step > 1 ? <Check className="h-3.5 w-3.5" /> : '1'}
                   </span>
-                  <div>
-                    <div className="text-xs font-medium text-[var(--dz-ink-muted)]">
-                      {t.stage1Of2}
+                  <div className="min-w-0">
+                    <div className="truncate text-[10px] font-medium text-[var(--dz-ink-muted)]">
+                      {t.stage1Of3}
                     </div>
-                    <div className="text-sm font-semibold text-[var(--dz-ink)]">
+                    <div className="truncate text-xs font-semibold text-[var(--dz-ink)]">
                       {t.driverAndCar}
                     </div>
                   </div>
                 </div>
 
-                <div className="h-px flex-1 bg-[var(--dz-border)]" />
-
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2 min-w-0">
                   <span
-                    className={`flex h-8 w-8 items-center justify-center rounded-full font-mono-tabular text-xs font-bold ${
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full font-mono-tabular text-xs font-bold ${
                       step === 2
+                        ? 'bg-[var(--dz-primary)] text-white'
+                        : step > 2
+                          ? 'bg-[var(--dz-success-bg)] text-[var(--dz-success)]'
+                          : 'bg-[var(--dz-surface-subtle)] text-[var(--dz-ink-muted)]'
+                    }`}
+                  >
+                    {step > 2 ? <Check className="h-3.5 w-3.5" /> : '2'}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="truncate text-[10px] font-medium text-[var(--dz-ink-muted)]">
+                      {t.stage2Of3}
+                    </div>
+                    <div className="truncate text-xs font-semibold text-[var(--dz-ink)]">
+                      {t.stepPhoneSmsTitle}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full font-mono-tabular text-xs font-bold ${
+                      step === 3
                         ? 'bg-[var(--dz-primary)] text-white'
                         : 'bg-[var(--dz-surface-subtle)] text-[var(--dz-ink-muted)]'
                     }`}
                   >
-                    2
+                    3
                   </span>
-                  <div>
-                    <div className="text-xs font-medium text-[var(--dz-ink-muted)]">
-                      {t.stage2Of2}
+                  <div className="min-w-0">
+                    <div className="truncate text-[10px] font-medium text-[var(--dz-ink-muted)]">
+                      {t.stage3Of3}
                     </div>
-                    <div className="text-sm font-semibold text-[var(--dz-ink)]">
+                    <div className="truncate text-xs font-semibold text-[var(--dz-ink)]">
                       {t.cardBinding}
                     </div>
                   </div>
@@ -543,27 +673,12 @@ export function AuthCardGate({
                       type="text"
                       required
                       value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
+                      onChange={(e) => {
+                        setFullName(e.target.value);
+                        if (error) setError(null);
+                      }}
                       placeholder={t.sampleFullNamePlaceholder}
                       className="dz-focus mt-1.5 h-11 w-full rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-3.5 text-sm text-[var(--dz-ink)] placeholder:text-[var(--dz-ink-muted)]"
-                    />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="reg-phone"
-                      className="block text-sm font-semibold text-[var(--dz-ink)]"
-                    >
-                      {t.phoneLabel}
-                    </label>
-                    <input
-                      id="reg-phone"
-                      type="tel"
-                      required
-                      value={phone}
-                      onChange={(e) => setPhone(formatUzbekPhone(e.target.value))}
-                      placeholder="+998 90 123 45 67"
-                      className="dz-focus mt-1.5 h-11 w-full rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-3.5 font-mono-tabular text-sm text-[var(--dz-ink)] placeholder:text-[var(--dz-ink-muted)]"
                     />
                   </div>
 
@@ -656,11 +771,11 @@ export function AuthCardGate({
                                 setRegGasWarning(null);
                                 setPreferredFuel(code);
                               }}
-                              className={`min-h-[44px] rounded-xl border px-3 py-2 text-xs font-semibold transition-all duration-200 whitespace-nowrap ${
+                              className={`min-h-[44px] rounded-xl border px-3 py-2 text-xs font-semibold transition-colors duration-150 whitespace-nowrap ${
                                 gasBlocked
                                   ? 'border-amber-300/70 dark:border-amber-800/70 bg-amber-50/40 dark:bg-amber-950/20 text-[var(--dz-ink-muted)]'
                                   : preferredFuel === code
-                                    ? 'dz-dark-active-glow border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] text-[var(--dz-primary)]'
+                                    ? 'border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] text-[var(--dz-primary)] dark:text-[#60A5FA]'
                                     : 'border-[var(--dz-border)] bg-[var(--dz-surface)] text-[var(--dz-ink-secondary)] hover:border-[var(--dz-border-strong)]'
                               }`}
                             >
@@ -670,24 +785,165 @@ export function AuthCardGate({
                         },
                       )}
                     </div>
-                    {regGasWarning && (
+                    {regGasWarning ? (
                       <div className="dz-feedback-enter mt-2 flex items-start gap-2 rounded-xl border border-amber-400/70 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/60 px-3 py-2 text-xs font-semibold text-amber-950 dark:text-amber-100">
                         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
                         <span>{regGasWarning}</span>
                       </div>
-                    )}
+                    ) : preferredFuel === 'metan' && getVehicleFuelProfile(carModel).supportsGas ? (
+                      <div
+                        data-testid="reg-metan-safety-notice"
+                        className="dz-feedback-enter mt-2 flex items-start gap-2 rounded-xl border border-amber-400/70 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/60 px-3 py-2.5 text-xs font-semibold text-amber-950 dark:text-amber-100"
+                      >
+                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                        <span>{t.metanProfileSafetyWarning}</span>
+                      </div>
+                    ) : null}
                   </div>
 
                   <button
                     type="submit"
+                    data-testid="reg-step1-next-btn"
                     className="dz-focus mt-2 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[var(--dz-primary)] px-6 text-sm font-semibold text-white transition-colors hover:bg-[var(--dz-primary-hover)]"
                   >
-                    <span>{t.nextBindCard}</span>
+                    <span>{t.nextToPhoneBtn}</span>
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </button>
                 </form>
+              ) : step === 2 ? (
+                <form onSubmit={handleVerifySmsSubmit} className="mt-6 space-y-4">
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] px-3.5 py-2.5 text-xs text-[var(--dz-ink-secondary)]">
+                    <span className="truncate font-medium">
+                      {fullName} · {carModel} ({normalizeUzbekPlate(plateNumber)})
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="reg-edit-step1-btn"
+                      onClick={() => {
+                        setStep(1);
+                        setError(null);
+                      }}
+                      className="dz-focus shrink-0 font-semibold text-[var(--dz-primary)] underline"
+                    >
+                      {t.editStepBtn}
+                    </button>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="reg-phone"
+                      className="block text-sm font-semibold text-[var(--dz-ink)]"
+                    >
+                      {t.phoneLabel}
+                    </label>
+                    <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
+                      <input
+                        id="reg-phone"
+                        data-testid="reg-phone-input"
+                        type="tel"
+                        required
+                        value={phone}
+                        onChange={(e) => {
+                          const nextPhone = formatUzbekPhone(e.target.value);
+                          setPhone(nextPhone);
+                          setIsPhoneVerified(false);
+                          if (smsSent) setSmsSent(false);
+                          if (error) setError(null);
+                        }}
+                        placeholder="+998 90 123 45 67"
+                        className="dz-focus h-11 flex-1 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-3.5 font-mono-tabular text-sm text-[var(--dz-ink)] placeholder:text-[var(--dz-ink-muted)]"
+                      />
+                      <button
+                        type="button"
+                        data-testid="reg-send-sms-btn"
+                        disabled={isSendingSms || resendTimer > 0}
+                        onClick={handleSendSms}
+                        className="dz-focus h-11 shrink-0 rounded-xl bg-[var(--dz-primary)] px-4 text-xs font-semibold text-white transition-colors hover:bg-[var(--dz-primary-hover)] disabled:opacity-50 whitespace-nowrap"
+                      >
+                        {isSendingSms
+                          ? t.sendingSmsBtn
+                          : resendTimer > 0
+                            ? `${t.resendSmsPrefix} (${resendTimer}s)`
+                            : t.getSmsCodeBtn}
+                      </button>
+                    </div>
+                  </div>
+
+                  {smsSent && (
+                    <div
+                      data-testid="reg-sms-sent-hint"
+                      className="dz-feedback-enter rounded-xl border border-[#B9E2CC] dark:border-[#1E6045] bg-[var(--dz-success-bg)] px-3.5 py-2.5 text-xs font-medium text-[var(--dz-success)]"
+                    >
+                      {t.smsSentHintPrefix}
+                    </div>
+                  )}
+
+                  <div>
+                    <label
+                      htmlFor="reg-sms-code"
+                      className="block text-sm font-semibold text-[var(--dz-ink)]"
+                    >
+                      {t.smsCodeLabel}
+                    </label>
+                    <input
+                      id="reg-sms-code"
+                      data-testid="reg-sms-input"
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={smsInput}
+                      onChange={(e) => {
+                        setSmsInput(e.target.value.replace(/\D/g, ''));
+                        if (error) setError(null);
+                      }}
+                      placeholder={t.smsCodePlaceholder}
+                      className="dz-focus mt-1.5 h-11 w-full rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-3.5 font-mono-tabular text-sm tracking-widest text-[var(--dz-ink)] placeholder:text-[var(--dz-ink-muted)]"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStep(1);
+                        setError(null);
+                      }}
+                      className="dz-focus flex h-12 items-center justify-center gap-2 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-4 text-sm font-semibold text-[var(--dz-ink)] transition-colors hover:bg-[var(--dz-surface-subtle)]"
+                    >
+                      <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                      <span>{t.back}</span>
+                    </button>
+                    <button
+                      type="submit"
+                      data-testid="reg-verify-sms-btn"
+                      disabled={isVerifyingSms}
+                      className="dz-focus flex h-12 items-center justify-center gap-2 rounded-xl bg-[var(--dz-primary)] px-6 text-sm font-semibold text-white transition-colors hover:bg-[var(--dz-primary-hover)] disabled:opacity-60 sm:col-span-2"
+                    >
+                      <span>
+                        {isVerifyingSms ? t.verifyingSmsBtn : t.verifySmsContinueBtn}
+                      </span>
+                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                </form>
               ) : (
-                <form onSubmit={handleStep2Submit} className="mt-4 space-y-3.5">
+                <form onSubmit={handleStep3Submit} className="mt-4 space-y-3.5">
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] px-3.5 py-2.5 text-xs text-[var(--dz-ink-secondary)]">
+                    <span className="truncate font-medium">
+                      {fullName} · {phone} ({t.smsVerifiedBadge})
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="reg-back-step2-btn"
+                      onClick={() => {
+                        setStep(2);
+                        setError(null);
+                      }}
+                      className="dz-focus shrink-0 font-semibold text-[var(--dz-primary)] underline"
+                    >
+                      {t.back}
+                    </button>
+                  </div>
                   <BankCardPreview
                     cardNumber={cardNumber}
                     holderName={holderName}
@@ -811,7 +1067,7 @@ export function AuthCardGate({
                     <button
                       type="button"
                       onClick={() => {
-                        setStep(1);
+                        setStep(2);
                         setError(null);
                       }}
                       className="dz-focus flex h-12 items-center justify-center gap-2 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-4 text-sm font-semibold text-[var(--dz-ink)] transition-colors hover:bg-[var(--dz-surface-subtle)]"
@@ -941,9 +1197,24 @@ export function AuthCardGate({
           ) : creatorVerified ? (
             <div className="mt-6 space-y-5">
               <div>
-                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--dz-success)]">
-                  <Check className="h-4 w-4" aria-hidden="true" />
-                  <span>{t.passwordConfirmed}</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--dz-success)]">
+                    <Check className="h-4 w-4" aria-hidden="true" />
+                    <span>{t.passwordConfirmed}</span>
+                  </div>
+                  {verifiedAdminProfileRole && (
+                    <span
+                      data-testid="gate-verified-role-badge"
+                      className="inline-flex items-center rounded-lg border border-[var(--dz-primary)]/30 bg-[var(--dz-surface-tint)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--dz-primary)]"
+                    >
+                      {(availableAdminRoles.length > 0
+                        ? availableAdminRoles
+                        : [verifiedAdminProfileRole]
+                      )
+                        .map((r) => getRoleMeta(r).title)
+                        .join(' / ')}
+                    </span>
+                  )}
                 </div>
                 <h2 className="mt-1 font-display text-xl font-bold text-[var(--dz-ink)]">
                   {t.chooseRoleTitle}
@@ -963,47 +1234,60 @@ export function AuthCardGate({
               )}
 
               <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => handleChooseCreatorRole('admin')}
-                  className="dz-focus flex flex-col items-start justify-between rounded-2xl border border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] p-5 text-left transition-colors hover:bg-[#DDEAFF] dark:hover:bg-[#1E3B6B] disabled:opacity-60"
-                >
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--dz-primary)] text-white">
-                    <SlidersHorizontal className="h-5 w-5" aria-hidden="true" />
-                  </div>
-                  <div className="mt-4">
-                    <div className="font-display text-base font-bold text-[var(--dz-ink)]">
-                      {t.roleAdminTitle}
-                    </div>
-                    <p className="mt-1 text-xs leading-relaxed text-[var(--dz-ink-secondary)]">
-                      {t.roleAdminDesc}
-                    </p>
-                  </div>
-                  <div className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-[var(--dz-primary)]">
-                    <span>{t.enterAsAdmin}</span>
-                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                  </div>
-                </button>
+                {(availableAdminRoles.length > 0
+                  ? availableAdminRoles
+                  : verifiedAdminProfileRole
+                    ? [verifiedAdminProfileRole]
+                    : ['boss' as AdminProfileRole]
+                ).map((profileRole) => {
+                  const meta = getRoleMeta(profileRole);
+                  return (
+                    <button
+                      key={profileRole}
+                      type="button"
+                      data-testid={`gate-choose-role-${profileRole}`}
+                      disabled={submitting}
+                      onClick={() => handleChooseCreatorRole('admin', profileRole)}
+                      className="dz-focus flex flex-col items-start justify-between rounded-2xl border border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] p-5 text-left transition-colors hover:bg-[var(--dz-surface-subtle)] disabled:opacity-60"
+                    >
+                      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--dz-primary)] text-white">
+                        <SlidersHorizontal className="h-5 w-5" aria-hidden="true" />
+                      </div>
+                      <div className="mt-4">
+                        <div className="text-base font-bold text-[var(--dz-ink)]">
+                          {meta.title}
+                        </div>
+                        <p className="mt-1 text-xs leading-relaxed text-[var(--dz-ink-secondary)]">
+                          {meta.scope}
+                        </p>
+                      </div>
+                      <div className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-[var(--dz-primary)] dark:text-[#60A5FA]">
+                        <span>{meta.title}</span>
+                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      </div>
+                    </button>
+                  );
+                })}
 
                 <button
                   type="button"
+                  data-testid="gate-choose-role-driver"
                   disabled={submitting}
                   onClick={() => handleChooseCreatorRole('driver')}
                   className="dz-focus flex flex-col items-start justify-between rounded-2xl border border-[var(--dz-border-strong)] bg-[var(--dz-surface)] p-5 text-left transition-colors hover:border-[var(--dz-primary)] hover:bg-[var(--dz-surface-subtle)] disabled:opacity-60"
                 >
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--dz-primary-deep)] text-white">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#18181B] dark:bg-[#27272A] text-white">
                     <CarFront className="h-5 w-5" aria-hidden="true" />
                   </div>
                   <div className="mt-4">
-                    <div className="font-display text-base font-bold text-[var(--dz-ink)]">
+                    <div className="text-base font-bold text-[var(--dz-ink)]">
                       {t.roleDriverTitle}
                     </div>
                     <p className="mt-1 text-xs leading-relaxed text-[var(--dz-ink-secondary)]">
                       {t.roleDriverDesc}
                     </p>
                   </div>
-                  <div className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-[var(--dz-primary-deep)] dark:text-[#60A5FA]">
+                  <div className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-[var(--dz-ink)]">
                     <span>{t.enterAsDriver}</span>
                     <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                   </div>
@@ -1063,7 +1347,10 @@ export function AuthCardGate({
                     type={showCreatorCode ? 'text' : 'password'}
                     required
                     value={creatorCode}
-                    onChange={(e) => setCreatorCode(e.target.value)}
+                    onChange={(e) => {
+                      setCreatorCode(e.target.value);
+                      if (error) setError(null);
+                    }}
                     placeholder={t.creatorCodePlaceholder}
                     className="dz-focus h-11 w-full rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] pl-3.5 pr-11 font-mono-tabular text-sm text-[var(--dz-ink)] placeholder:text-[var(--dz-ink-muted)]"
                   />
@@ -1085,7 +1372,7 @@ export function AuthCardGate({
               <button
                 type="submit"
                 disabled={submitting}
-                className="dz-focus flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[var(--dz-primary-deep)] px-6 text-sm font-semibold text-white hover:bg-[var(--dz-primary)] disabled:opacity-60"
+                className="dz-focus flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[var(--dz-primary)] px-6 text-sm font-semibold text-white transition-colors hover:bg-[var(--dz-primary-hover)] disabled:opacity-60"
               >
                 <KeyRound className="h-4 w-4" aria-hidden="true" />
                 <span>{submitting ? t.verifyingPassword : t.verifyPassword}</span>

@@ -266,16 +266,16 @@ export function PegmanMapWidget({
           className="pointer-events-none absolute inset-0 z-30 overflow-hidden"
           aria-hidden="true"
         >
-          {/* Subtle Street-View-blue atmospheric tint signaling interactive 360° drop */}
-          <div className="absolute inset-0 bg-[#0B57D0]/[0.06] ring-2 ring-inset ring-[#38BDF8]/40" />
+          {/* Subtle drop halo signaling interactive 360° placement */}
+          <div className="absolute inset-0 bg-[#2563EB]/[0.06] ring-2 ring-inset ring-[#2563EB]/35" />
 
-          {/* Pulsing Google Street View drop target circle beneath Pegman's feet */}
+          {/* Pulsing Street View drop target circle beneath Pegman's feet */}
           <div
             className="absolute -translate-x-1/2 -translate-y-1/2"
             style={{ left: `${dragState.x}px`, top: `${dragState.y}px` }}
           >
-            <span className="block h-14 w-14 animate-ping rounded-full bg-[#38BDF8]/40" />
-            <span className="absolute left-1/2 top-1/2 block h-7 w-7 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-[#0284C7]/75 shadow-lg" />
+            <span className="block h-14 w-14 animate-ping rounded-full bg-[#2563EB]/35" />
+            <span className="absolute left-1/2 top-1/2 block h-7 w-7 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-[#2563EB]/85 shadow-lg" />
           </div>
 
           {/* Floating swinging Yellow Pegman avatar */}
@@ -297,7 +297,7 @@ export function PegmanMapWidget({
 
           {/* Drop action / snapped station badge */}
           <div
-            className="absolute -translate-x-1/2 whitespace-nowrap rounded-xl border border-white/25 bg-[#092C63]/95 px-2.5 py-1 text-[11px] font-bold text-white shadow-lg backdrop-blur-md"
+            className="absolute -translate-x-1/2 whitespace-nowrap rounded-xl border border-white/20 bg-[#18181B]/95 px-2.5 py-1 text-[11px] font-bold text-white shadow-lg backdrop-blur-md"
             style={{
               left: `${dragState.x}px`,
               top: `${Math.max(12, dragState.y - 62)}px`,
@@ -337,7 +337,7 @@ export function PegmanMapWidget({
           {!dragState?.active && (
             <PegmanIcon variant="standing" className="h-7 w-6 transition-transform duration-150 group-hover:scale-110" />
           )}
-          <span className="pointer-events-none absolute -bottom-1 -right-1 rounded-md border border-white/80 bg-[#0B57D0] px-1 text-[8px] font-extrabold leading-tight text-white shadow-xs">
+          <span className="pointer-events-none absolute -bottom-1 -right-1 rounded-md border border-white/80 bg-[#2563EB] px-1 text-[8px] font-extrabold leading-tight text-white shadow-xs">
             360
           </span>
         </button>

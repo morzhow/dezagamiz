@@ -4,10 +4,12 @@ import {
   ArrowRight,
   CarFront,
   Check,
+  Copy,
   Eye,
   EyeOff,
   KeyRound,
   Lock,
+  QrCode,
   Save,
   ShieldAlert,
   ShieldCheck,
@@ -26,11 +28,15 @@ import {
 import {
   CAR_MODEL_SUGGESTIONS,
   computeBayDisplayCode,
+  formatBayQrPayload,
+  generateDeterministicQrMatrix,
   getVehicleFuelProfile,
+  parseBayConfirmationInput,
 } from '../lib/dezagamiz';
 import { useI18n } from '../lib/i18n';
 import type {
   AccessRole,
+  AdminProfileRole,
   CreatorOverview,
   FuelCode,
   FuelStation,
@@ -42,6 +48,7 @@ import type {
 interface CreatorSectionProps {
   isCreator: boolean;
   hasDriverAccount: boolean;
+  adminProfileRole?: AdminProfileRole | null;
   onSessionUpdate: (payload: SessionPayload) => void;
   onStationsUpdated: (stations: FuelStation[]) => void;
   onSwitchToDriver: () => void;
@@ -50,6 +57,7 @@ interface CreatorSectionProps {
 export function CreatorSection({
   isCreator,
   hasDriverAccount,
+  adminProfileRole,
   onSessionUpdate,
   onStationsUpdated,
   onSwitchToDriver,
@@ -86,17 +94,33 @@ export function CreatorSection({
   const [actionError, setActionError] = useState<string | null>(null);
   const [savingStation, setSavingStation] = useState(false);
 
-  // Built-in showcase & competition verifier sandbox: car fuel match + TB + 4-digit bay code
+  // Built-in showcase & competition verifier sandbox: car fuel match + TB + 4-digit bay code / QR
   const [sandboxCar, setSandboxCar] = useState<string>(CAR_MODEL_SUGGESTIONS[0]);
   const [sandboxFuel, setSandboxFuel] = useState<FuelCode>('metan');
   const [sandboxBay, setSandboxBay] = useState<number>(1);
   const [sandboxCode, setSandboxCode] = useState<string>('');
+  const [showBayQrCard, setShowBayQrCard] = useState(false);
+  const [qrCopied, setQrCopied] = useState(false);
   const [sandboxResult, setSandboxResult] = useState<{
     passed: boolean;
     verdict: string;
     safetyRule: string;
   } | null>(null);
   const [sandboxBusy, setSandboxBusy] = useState(false);
+
+  const resolveRoleMeta = (role: AdminProfileRole | null | undefined) => {
+    switch (role) {
+      case 'admin':
+        return { title: t.adminRoleDirectorTitle, scope: t.adminRoleDirectorScope };
+      case 'operator':
+        return { title: t.adminRoleOperatorTitle, scope: t.adminRoleOperatorScope };
+      case 'moderator':
+        return { title: t.adminRoleJuryTitle, scope: t.adminRoleJuryScope };
+      case 'boss':
+      default:
+        return { title: t.adminRoleSuperAdminTitle, scope: t.adminRoleSuperAdminScope };
+    }
+  };
 
   function syncDraftsFromStation(st: FuelStation) {
     setPriceDraft({ ...st.prices });
@@ -108,7 +132,7 @@ export function CreatorSection({
     setStatusDraft(st.operationalStatus ?? 'open');
     setQueueDraft(st.queueLevel ?? 'low');
     setDisabledFuelsDraft(st.disabledFuels ?? []);
-    setSandboxCode(computeBayDisplayCode(st.id, sandboxBay));
+    setSandboxCode(computeBayDisplayCode(st.id, sandboxBay, sandboxFuel));
   }
 
   useEffect(() => {
@@ -160,10 +184,16 @@ export function CreatorSection({
     setUnlocking(true);
     try {
       const res = await unlockCreatorSection(codeInput, 'admin');
+      const resolvedRole = res.adminProfileRole ?? 'boss';
       setPendingSession({
         authenticated: res.authenticated,
         isCreator: res.isCreator,
         creatorRole: res.creatorRole,
+        adminProfileRole: resolvedRole,
+        availableAdminRoles:
+          res.availableAdminRoles && res.availableAdminRoles.length > 0
+            ? res.availableAdminRoles
+            : [resolvedRole],
         isGuest: Boolean(res.isGuest),
         guestExpiresAt: res.guestExpiresAt ?? null,
         user: res.user,
@@ -174,19 +204,25 @@ export function CreatorSection({
       onStationsUpdated(res.overview.stations);
       setCodeInput('');
     } catch (err) {
-      setUnlockError(
-        err instanceof Error ? err.message : t.errCreatorCodeInvalid,
-      );
+      const apiErr = err as { errorCode?: string; status?: number };
+      if (apiErr?.errorCode === 'INVALID_CREATOR_CODE' || apiErr?.status === 403) {
+        setUnlockError(t.errCreatorCodeInvalid);
+      } else {
+        setUnlockError(err instanceof Error ? err.message : t.errCreatorCodeInvalid);
+      }
     } finally {
       setUnlocking(false);
     }
   }
 
-  async function handlePickUnlockedRole(role: AccessRole) {
+  async function handlePickUnlockedRole(
+    role: AccessRole,
+    adminProfile?: AdminProfileRole,
+  ) {
     setUnlockError(null);
     setUnlocking(true);
     try {
-      const updated = await switchCreatorRole(role);
+      const updated = await switchCreatorRole(role, adminProfile);
       if (pendingOverview) {
         setOverview(pendingOverview);
       }
@@ -251,11 +287,16 @@ export function CreatorSection({
     if (!activeSt) return;
 
     const profile = getVehicleFuelProfile(sandboxCar);
-    const expectedCode = computeBayDisplayCode(activeSt.id, sandboxBay);
+    const expectedCode = computeBayDisplayCode(activeSt.id, sandboxBay, sandboxFuel);
+    const fallbackBaseCode = computeBayDisplayCode(activeSt.id, sandboxBay);
+    const parsedInput = parseBayConfirmationInput(sandboxCode, sandboxBay);
     const fuelAllowed =
       profile.powertrain !== 'ev_only' &&
       (profile.supportsGas || (sandboxFuel !== 'metan' && sandboxFuel !== 'propan'));
-    const codeMatches = sandboxCode.trim() === expectedCode;
+    const codeMatches =
+      parsedInput.matchesBay &&
+      (parsedInput.extractedCode === expectedCode ||
+        parsedInput.extractedCode === fallbackBaseCode);
 
     const safetyRule =
       sandboxFuel === 'metan' ? t.safetyMetanRule : t.safetyStayInCarNote;
@@ -264,11 +305,15 @@ export function CreatorSection({
     let verdict = '';
     if (!fuelAllowed) {
       verdict = `${t.creatorCheckBlockedFuel} (${localizeCarModel(sandboxCar)} · ${fuelShortLabel(sandboxFuel)})`;
+    } else if (!parsedInput.matchesBay && parsedInput.source === 'qr') {
+      verdict = `${t.bayQrWrongBayErr} (№${parsedInput.qrBayNumber} ≠ №${sandboxBay})`;
     } else if (!codeMatches) {
       verdict = `${t.creatorCheckBlockedCode} (№${sandboxBay} · ${expectedCode})`;
     } else {
       passed = true;
-      verdict = `${t.creatorCheckPassed} (${localizeCarModel(sandboxCar)} · ${fuelShortLabel(sandboxFuel)} · №${sandboxBay})`;
+      const qrTag =
+        parsedInput.source === 'qr' ? ` · QR → ${parsedInput.extractedCode}` : '';
+      verdict = `${t.creatorCheckPassed} (${localizeCarModel(sandboxCar)} · ${fuelShortLabel(sandboxFuel)} · №${sandboxBay}${qrTag})`;
     }
 
     setSandboxResult({ passed, verdict, safetyRule });
@@ -302,17 +347,33 @@ export function CreatorSection({
   if (!isCreator || pendingSession) {
     return (
       <section className="dz-card-enter mx-auto max-w-2xl">
-        <div className="rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-card)] sm:p-10">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--dz-primary-deep)] text-white">
+        <div className="rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-card)] sm:p-10">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#18181B] border border-[#27272A] text-white">
             <KeyRound className="h-6 w-6" aria-hidden="true" />
           </div>
 
           {pendingSession ? (
             <div className="mt-4 space-y-5">
               <div>
-                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--dz-success)]">
-                  <Check className="h-4 w-4" aria-hidden="true" />
-                  <span>{t.passwordConfirmed}</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--dz-success)]">
+                    <Check className="h-4 w-4" aria-hidden="true" />
+                    <span>{t.passwordConfirmed}</span>
+                  </div>
+                  {pendingSession.adminProfileRole && (
+                    <span
+                      data-testid="creator-verified-role-badge"
+                      className="inline-flex items-center rounded-lg border border-[var(--dz-primary)]/30 bg-[var(--dz-surface-tint)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--dz-primary)]"
+                    >
+                      {(pendingSession.availableAdminRoles &&
+                      pendingSession.availableAdminRoles.length > 0
+                        ? pendingSession.availableAdminRoles
+                        : [pendingSession.adminProfileRole]
+                      )
+                        .map((r) => resolveRoleMeta(r).title)
+                        .join(' / ')}
+                    </span>
+                  )}
                 </div>
                 <h1 className="mt-1 font-display text-2xl font-bold text-[var(--dz-ink)]">
                   {t.chooseRoleTitle}
@@ -333,36 +394,50 @@ export function CreatorSection({
               )}
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <button
-                  type="button"
-                  disabled={unlocking}
-                  onClick={() => handlePickUnlockedRole('admin')}
-                  className="dz-focus flex flex-col items-start justify-between rounded-2xl border border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] p-5 text-left transition-colors hover:bg-[#DDEAFF] dark:hover:bg-[#1E3B6B] disabled:opacity-60"
-                >
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--dz-primary)] text-white">
-                    <SlidersHorizontal className="h-5 w-5" aria-hidden="true" />
-                  </div>
-                  <div className="mt-4">
-                    <div className="font-display text-base font-bold text-[var(--dz-ink)]">
-                      {t.roleAdminTitle}
-                    </div>
-                    <p className="mt-1 text-xs leading-relaxed text-[var(--dz-ink-secondary)]">
-                      {t.roleAdminDesc}
-                    </p>
-                  </div>
-                  <div className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-[var(--dz-primary)]">
-                    <span>{t.enterAsAdmin}</span>
-                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                  </div>
-                </button>
+                {(pendingSession.availableAdminRoles &&
+                pendingSession.availableAdminRoles.length > 0
+                  ? pendingSession.availableAdminRoles
+                  : pendingSession.adminProfileRole
+                    ? [pendingSession.adminProfileRole]
+                    : ['boss' as AdminProfileRole]
+                ).map((profileRole) => {
+                  const meta = resolveRoleMeta(profileRole);
+                  return (
+                    <button
+                      key={profileRole}
+                      type="button"
+                      data-testid={`creator-choose-role-${profileRole}`}
+                      disabled={unlocking}
+                      onClick={() => handlePickUnlockedRole('admin', profileRole)}
+                      className="dz-focus flex flex-col items-start justify-between rounded-2xl border border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] p-5 text-left transition-colors hover:bg-[var(--dz-primary)]/15 disabled:opacity-60"
+                    >
+                      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--dz-primary)] text-white">
+                        <SlidersHorizontal className="h-5 w-5" aria-hidden="true" />
+                      </div>
+                      <div className="mt-4">
+                        <div className="font-display text-base font-bold text-[var(--dz-ink)]">
+                          {meta.title}
+                        </div>
+                        <p className="mt-1 text-xs leading-relaxed text-[var(--dz-ink-secondary)]">
+                          {meta.scope}
+                        </p>
+                      </div>
+                      <div className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-[var(--dz-primary)]">
+                        <span>{meta.title}</span>
+                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      </div>
+                    </button>
+                  );
+                })}
 
                 <button
                   type="button"
+                  data-testid="creator-choose-role-driver"
                   disabled={unlocking}
                   onClick={() => handlePickUnlockedRole('driver')}
                   className="dz-focus flex flex-col items-start justify-between rounded-2xl border border-[var(--dz-border-strong)] bg-[var(--dz-surface)] p-5 text-left transition-colors hover:border-[var(--dz-primary)] hover:bg-[var(--dz-surface-subtle)] disabled:opacity-60"
                 >
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--dz-primary-deep)] text-white">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#18181B] border border-[#27272A] text-white">
                     <CarFront className="h-5 w-5" aria-hidden="true" />
                   </div>
                   <div className="mt-4">
@@ -373,7 +448,7 @@ export function CreatorSection({
                       {t.roleDriverDesc}
                     </p>
                   </div>
-                  <div className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-[var(--dz-primary-deep)] dark:text-[#60A5FA]">
+                  <div className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-[var(--dz-primary)] dark:text-[#60A5FA]">
                     <span>{t.enterAsDriver}</span>
                     <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                   </div>
@@ -413,7 +488,10 @@ export function CreatorSection({
                       type={showCode ? 'text' : 'password'}
                       required
                       value={codeInput}
-                      onChange={(e) => setCodeInput(e.target.value)}
+                      onChange={(e) => {
+                        setCodeInput(e.target.value);
+                        if (unlockError) setUnlockError(null);
+                      }}
                       placeholder={t.creatorCodePlaceholder}
                       className="dz-focus h-12 w-full rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] pl-4 pr-12 font-mono-tabular text-sm text-[var(--dz-ink)] placeholder:text-[var(--dz-ink-muted)]"
                     />
@@ -453,26 +531,36 @@ export function CreatorSection({
   const editedStation =
     overview?.stations.find((s) => s.id === selectedStationId) ||
     overview?.stations[0];
+  const activeRoleMeta = resolveRoleMeta(adminProfileRole);
+  const sandboxExpectedCode = editedStation
+    ? computeBayDisplayCode(editedStation.id, sandboxBay, sandboxFuel)
+    : computeBayDisplayCode('st-tashkent-chilonzor', sandboxBay, sandboxFuel);
+  const sandboxQrPayload = formatBayQrPayload(sandboxBay, sandboxExpectedCode);
+  const sandboxQrMatrix = generateDeterministicQrMatrix(sandboxQrPayload, 25);
+  const parsedSandboxCode = parseBayConfirmationInput(sandboxCode, sandboxBay);
 
   return (
     <section data-testid="creator-dashboard" className="space-y-6">
       {/* Header banner */}
-      <div
-        className="dz-section-enter flex flex-wrap items-center justify-between gap-4 rounded-3xl p-6 text-white sm:p-8"
-        style={{
-          background:
-            'linear-gradient(135deg, #092C63 0%, #0B57D0 68%, #1A73E8 100%)',
-        }}
-      >
+      <div className="dz-section-enter flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#27272A] bg-[#18181B] p-6 text-white sm:p-8">
         <div>
-          <div className="text-xs font-semibold text-blue-200">
-            {t.creatorAccessBadge}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-semibold text-zinc-400">
+              {t.creatorAccessBadge}
+            </span>
+            <span
+              data-testid="admin-active-role-badge"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-1 text-xs font-bold text-white"
+            >
+              <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{activeRoleMeta.title}</span>
+            </span>
           </div>
-          <h1 className="mt-1 font-display text-2xl font-bold text-white sm:text-3xl">
+          <h1 className="mt-1.5 font-display text-2xl font-bold text-white sm:text-3xl">
             {t.creatorPanelTitle}
           </h1>
-          <p className="mt-1 text-sm text-blue-100">
-            {t.creatorPanelSubtitle}
+          <p className="mt-1 text-sm text-zinc-300">
+            {activeRoleMeta.scope} · {t.creatorPanelSubtitle}
           </p>
         </div>
 
@@ -480,7 +568,7 @@ export function CreatorSection({
           <button
             type="button"
             onClick={onSwitchToDriver}
-            className="dz-focus inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-white px-4 py-2 text-xs font-semibold text-[#092C63] transition-colors hover:bg-blue-50 whitespace-nowrap"
+            className="dz-focus inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-white px-4 py-2 text-xs font-semibold text-[#0F172A] transition-colors hover:bg-zinc-100 whitespace-nowrap"
           >
             <CarFront className="h-4 w-4" aria-hidden="true" />
             <span>{t.creatorDriverModeBadge}</span>
@@ -509,7 +597,7 @@ export function CreatorSection({
       )}
 
       {loadingOverview || !overview ? (
-        <div className="rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-8 text-sm text-[var(--dz-ink-secondary)]">
+        <div className="rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-8 text-sm text-[var(--dz-ink-secondary)]">
           {t.creatorLoadingMetrics}
         </div>
       ) : (
@@ -553,7 +641,7 @@ export function CreatorSection({
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
             {/* Station Pricing & Bay Controls */}
-            <section className="dz-section-enter dz-stagger-1 rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-sm)] lg:col-span-5">
+            <section className="dz-section-enter dz-stagger-1 rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-sm)] lg:col-span-5">
               <div className="flex items-center gap-2 text-xs font-semibold text-[var(--dz-primary)]">
                 <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
                 <span>{t.creatorStationManageEyebrow}</span>
@@ -610,7 +698,7 @@ export function CreatorSection({
                             onClick={() => setStatusDraft(opt.id)}
                             className={`dz-focus min-h-[38px] rounded-xl border px-2 py-1.5 text-[11px] font-semibold transition-colors ${
                               active
-                                ? 'dz-dark-active-glow border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white'
+                                ? 'border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white'
                                 : 'border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] text-[var(--dz-ink)] hover:border-[var(--dz-primary)]'
                             }`}
                           >
@@ -643,7 +731,7 @@ export function CreatorSection({
                             onClick={() => setQueueDraft(opt.id)}
                             className={`dz-focus min-h-[38px] rounded-xl border px-2 py-1.5 text-[11px] font-semibold transition-colors ${
                               active
-                                ? 'dz-dark-active-glow border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] text-[var(--dz-primary)]'
+                                ? 'border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] text-[var(--dz-primary)] dark:text-[#60A5FA]'
                                 : 'border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] text-[var(--dz-ink)] hover:border-[var(--dz-primary)]'
                             }`}
                           >
@@ -693,7 +781,7 @@ export function CreatorSection({
                                   className={`dz-focus rounded-lg px-2 py-0.5 text-[10px] font-bold transition-colors ${
                                     isDisabled
                                       ? 'bg-[var(--dz-danger-bg)] text-[var(--dz-danger)]'
-                                      : 'bg-[#E9F7EF] dark:bg-[#0D2B22] text-[#0A7E42] dark:text-[#34D399]'
+                                      : 'bg-[var(--dz-success-bg)] text-[var(--dz-success)]'
                                   }`}
                                 >
                                   {isDisabled ? t.creatorFuelOff : t.creatorFuelOn}
@@ -740,7 +828,7 @@ export function CreatorSection({
                             }
                             className={`dz-focus flex min-h-[48px] flex-col items-center justify-center rounded-xl border px-2 py-1.5 text-xs font-semibold transition-all duration-200 ${
                               isAvail
-                                ? 'dz-dark-active-glow border-[#BCE3D3] dark:border-[#1E6B50] bg-[var(--dz-success-bg)] text-[var(--dz-success)]'
+                                ? 'border-[var(--dz-success)]/45 bg-[var(--dz-success-bg)] text-[var(--dz-success)]'
                                 : 'border-[var(--dz-border)] bg-[var(--dz-bg)] text-[var(--dz-ink-muted)]'
                             }`}
                           >
@@ -780,7 +868,7 @@ export function CreatorSection({
             {/* Drivers & Orders Tables */}
             <div className="dz-section-enter dz-stagger-2 space-y-6 lg:col-span-7">
               {/* Orders ledger */}
-              <section className="overflow-hidden rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface)] shadow-[var(--dz-shadow-sm)]">
+              <section className="overflow-hidden rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] shadow-[var(--dz-shadow-sm)]">
                 <div className="border-b border-[var(--dz-border)] px-6 py-4">
                   <h2 className="font-display text-lg font-bold text-[var(--dz-ink)]">
                     {t.creatorOrdersTitle} ({overview.orders.length})
@@ -836,7 +924,7 @@ export function CreatorSection({
                                 <button
                                   type="button"
                                   onClick={() => handleAdvanceOrder(order.id)}
-                                  className="dz-focus rounded-lg border border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] px-2.5 py-1 font-semibold text-[var(--dz-primary)] hover:bg-[#D8E7FE] dark:hover:bg-[#1E3B6B]"
+                                  className="dz-focus rounded-lg border border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] px-2.5 py-1 font-semibold text-[var(--dz-primary)] dark:text-[#60A5FA] hover:bg-[var(--dz-primary)]/15"
                                 >
                                   {t.creatorNextStageBtn}
                                 </button>
@@ -857,7 +945,7 @@ export function CreatorSection({
               {/* Safety & Pump Code Verification Sandbox for Live Jury Demo */}
               <section
                 data-testid="creator-safety-sandbox"
-                className="rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-sm)]"
+                className="rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-sm)]"
               >
                 <div className="flex items-center gap-2 text-xs font-semibold text-[var(--dz-primary)]">
                   <ShieldCheck className="h-4 w-4" aria-hidden="true" />
@@ -905,7 +993,13 @@ export function CreatorSection({
                       data-testid="sandbox-fuel-select"
                       value={sandboxFuel}
                       onChange={(e) => {
-                        setSandboxFuel(e.target.value as FuelCode);
+                        const nextFuel = e.target.value as FuelCode;
+                        setSandboxFuel(nextFuel);
+                        if (editedStation) {
+                          setSandboxCode(
+                            computeBayDisplayCode(editedStation.id, sandboxBay, nextFuel),
+                          );
+                        }
                         setSandboxResult(null);
                       }}
                       className="dz-focus mt-1 h-10 w-full rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-2.5 text-xs font-semibold text-[var(--dz-ink)]"
@@ -934,7 +1028,7 @@ export function CreatorSection({
                         setSandboxBay(nextBay);
                         if (editedStation) {
                           setSandboxCode(
-                            computeBayDisplayCode(editedStation.id, nextBay),
+                            computeBayDisplayCode(editedStation.id, nextBay, sandboxFuel),
                           );
                         }
                         setSandboxResult(null);
@@ -965,7 +1059,11 @@ export function CreatorSection({
                           data-testid="sandbox-autofill-btn"
                           onClick={() => {
                             setSandboxCode(
-                              computeBayDisplayCode(editedStation.id, sandboxBay),
+                              computeBayDisplayCode(
+                                editedStation.id,
+                                sandboxBay,
+                                sandboxFuel,
+                              ),
                             );
                             setSandboxResult(null);
                           }}
@@ -979,16 +1077,21 @@ export function CreatorSection({
                       id="sandbox-code-input"
                       data-testid="sandbox-code-input"
                       type="text"
-                      inputMode="numeric"
-                      maxLength={4}
+                      inputMode="text"
+                      maxLength={48}
                       value={sandboxCode}
                       onChange={(e) => {
-                        setSandboxCode(e.target.value.replace(/\D/g, '').slice(0, 4));
+                        setSandboxCode(e.target.value);
                         setSandboxResult(null);
                       }}
-                      placeholder="••••"
+                      placeholder={t.bayCodePlaceholder}
                       className="dz-focus mt-1 h-10 w-full rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-3 font-mono-tabular text-xs font-bold text-[var(--dz-ink)]"
                     />
+                    {parsedSandboxCode.source === 'qr' && parsedSandboxCode.matchesBay && (
+                      <div className="mt-1 text-[10px] font-semibold text-[var(--dz-success)]">
+                        {t.bayQrExtractedNotice}: {parsedSandboxCode.extractedCode}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -1003,7 +1106,155 @@ export function CreatorSection({
                     <ShieldCheck className="h-4 w-4" aria-hidden="true" />
                     <span>{t.creatorRunCheckBtn}</span>
                   </button>
+
+                  <button
+                    type="button"
+                    data-testid="creator-show-bay-qr-btn"
+                    onClick={() => setShowBayQrCard((v) => !v)}
+                    className="dz-focus inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-[var(--dz-primary)]/40 bg-[var(--dz-surface-tint)] px-4 text-xs font-semibold text-[var(--dz-primary)] dark:text-[#60A5FA] transition-colors hover:bg-[var(--dz-primary)]/15"
+                  >
+                    <QrCode className="h-4 w-4" aria-hidden="true" />
+                    <span>
+                      {showBayQrCard ? t.creatorHideBayQrBtn : t.creatorShowBayQrBtn}
+                    </span>
+                  </button>
                 </div>
+
+                {showBayQrCard && (
+                  <div
+                    data-testid="creator-bay-qr-card"
+                    className="dz-panel-enter mt-4 rounded-2xl border border-[var(--dz-border-strong)] bg-[var(--dz-surface-subtle)] p-4"
+                  >
+                    <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+                      <div className="mx-auto shrink-0 rounded-2xl bg-white p-3 shadow-sm sm:mx-0">
+                        <svg
+                          data-testid="creator-bay-qr-svg"
+                          viewBox={`0 0 ${sandboxQrMatrix.length} ${sandboxQrMatrix.length}`}
+                          className="h-28 w-28"
+                          role="img"
+                          aria-label={sandboxQrPayload}
+                        >
+                          <rect
+                            x={0}
+                            y={0}
+                            width={sandboxQrMatrix.length}
+                            height={sandboxQrMatrix.length}
+                            fill="#FFFFFF"
+                          />
+                          {sandboxQrMatrix.map((row, r) =>
+                            row.map((dark, c) =>
+                              dark ? (
+                                <rect
+                                  key={`${r}-${c}`}
+                                  x={c}
+                                  y={r}
+                                  width={1}
+                                  height={1}
+                                  fill="#0F172A"
+                                />
+                              ) : null,
+                            ),
+                          )}
+                        </svg>
+                      </div>
+
+                      <div className="min-w-0 flex-1 space-y-2">
+                        <div className="text-xs font-bold text-[var(--dz-ink)]">
+                          {t.creatorBayQrCardTitle} · №{sandboxBay} ({fuelShortLabel(sandboxFuel)})
+                        </div>
+                        <div className="font-mono-tabular text-xs text-[var(--dz-ink-secondary)]">
+                          {t.bayCodeDemoHintPrefix}:{' '}
+                          <strong className="text-sm text-[var(--dz-primary)]">
+                            {sandboxExpectedCode}
+                          </strong>
+                        </div>
+                        <div className="rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-3 py-1.5 font-mono-tabular text-xs font-semibold text-[var(--dz-ink)] break-all">
+                          {sandboxQrPayload}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <button
+                            type="button"
+                            data-testid="creator-copy-qr-btn"
+                            onClick={() => {
+                              if (navigator.clipboard?.writeText) {
+                                void navigator.clipboard.writeText(sandboxQrPayload).catch(() => {});
+                              }
+                              setQrCopied(true);
+                              window.setTimeout(() => setQrCopied(false), 1800);
+                            }}
+                            className="dz-focus inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--dz-border)] bg-[var(--dz-surface)] px-3 text-[11px] font-semibold text-[var(--dz-ink)] hover:border-[var(--dz-primary)]"
+                          >
+                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>
+                              {qrCopied ? t.creatorBayQrCopiedMsg : t.creatorBayQrCopyBtn}
+                            </span>
+                          </button>
+
+                          <button
+                            type="button"
+                            data-testid="creator-use-qr-in-sandbox-btn"
+                            onClick={() => {
+                              setSandboxCode(sandboxQrPayload);
+                              setSandboxResult(null);
+                            }}
+                            className="dz-focus inline-flex h-8 items-center gap-1.5 rounded-lg bg-[var(--dz-primary)] px-3 text-[11px] font-semibold text-white hover:bg-[var(--dz-primary-hover)]"
+                          >
+                            <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>{t.creatorBayQrUseInTestBtn}</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {editedStation && (
+                      <div className="mt-4 border-t border-[var(--dz-border)] pt-3">
+                        <div className="text-[11px] font-semibold text-[var(--dz-ink-secondary)]">
+                          {t.creatorBayQrCheatsheetLabel}:
+                        </div>
+                        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          {editedStation.bays.map((b) =>
+                            b.supportedFuels.map((fc) => {
+                              const bCode = computeBayDisplayCode(
+                                editedStation.id,
+                                b.number,
+                                fc,
+                              );
+                              const bQr = formatBayQrPayload(b.number, bCode);
+                              const activeItem =
+                                b.number === sandboxBay && fc === sandboxFuel;
+                              return (
+                                <button
+                                  key={`${b.number}-${fc}`}
+                                  type="button"
+                                  data-testid={`creator-cheatsheet-${b.number}-${fc}`}
+                                  onClick={() => {
+                                    setSandboxBay(b.number);
+                                    setSandboxFuel(fc);
+                                    setSandboxCode(bQr);
+                                    setSandboxResult(null);
+                                  }}
+                                  className={`dz-focus flex items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-left text-[11px] transition-colors ${
+                                    activeItem
+                                      ? 'border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] text-[var(--dz-primary)] font-bold'
+                                      : 'border-[var(--dz-border)] bg-[var(--dz-surface)] text-[var(--dz-ink)] hover:border-[var(--dz-primary)]'
+                                  }`}
+                                >
+                                  <span className="truncate font-semibold">
+                                    №{b.number} · {fuelShortLabel(fc)}
+                                  </span>
+                                  <span className="shrink-0 font-mono-tabular text-[10px]">
+                                    {bCode} · {bQr}
+                                  </span>
+                                </button>
+                              );
+                            }),
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {sandboxResult && (
                   <div
@@ -1023,7 +1274,7 @@ export function CreatorSection({
               {/* Live Demo & Security Audit Feed */}
               <section
                 data-testid="creator-events-feed"
-                className="overflow-hidden rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface)] shadow-[var(--dz-shadow-sm)]"
+                className="overflow-hidden rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] shadow-[var(--dz-shadow-sm)]"
               >
                 <div className="flex items-center justify-between border-b border-[var(--dz-border)] px-6 py-4">
                   <div className="flex items-center gap-2">
@@ -1069,7 +1320,7 @@ export function CreatorSection({
               </section>
 
               {/* Registered drivers with bound cards */}
-              <section className="overflow-hidden rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface)] shadow-[var(--dz-shadow-sm)]">
+              <section className="overflow-hidden rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] shadow-[var(--dz-shadow-sm)]">
                 <div className="flex items-center justify-between border-b border-[var(--dz-border)] px-6 py-4">
                   <div className="flex items-center gap-2">
                     <Users

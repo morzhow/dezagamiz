@@ -1,15 +1,19 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
+  AlertTriangle,
   CarFront,
   Check,
   CreditCard,
   Lock,
   Plus,
+  RotateCcw,
+  Search,
   ShieldCheck,
   Sparkles,
   Trash2,
   Unlock,
   Wallet,
+  X,
 } from 'lucide-react';
 import {
   addDriverVehicle,
@@ -25,8 +29,11 @@ import {
   updatePersonalCardDesign,
 } from '../api/client';
 import {
+  canDeleteLinkedCard,
   CAR_MODEL_SUGGESTIONS,
   detectCardNetwork,
+  displayCardNetwork,
+  filterPersonalCardTransactions,
   formatCardNumberInput,
   formatExpiryInput,
   getDriverVehicles,
@@ -46,8 +53,10 @@ import {
 import type {
   DriverUser,
   FuelCode,
+  OperationFilterType,
   PersonalCardStyle,
   PersonalCardTier,
+  PersonalCardTransaction,
   SessionPayload,
 } from '../types/dezagamiz';
 import { BankCardPreview } from './BankCardPreview';
@@ -55,12 +64,18 @@ import { DezagamizPersonalCardVisual } from './DezagamizPersonalCardVisual';
 
 interface ProfileAndCardsProps {
   user: DriverUser;
+  isGuest?: boolean;
+  onUpgradeFromGuest?: () => void;
   onUpdateSession: (payload: SessionPayload) => void;
+  onVehicleSwitched?: (carModel: string, supportedFuels: FuelCode[]) => void;
 }
 
 export function ProfileAndCards({
   user,
+  isGuest = false,
+  onUpgradeFromGuest,
   onUpdateSession,
+  onVehicleSwitched,
 }: ProfileAndCardsProps) {
   const {
     t,
@@ -107,6 +122,11 @@ export function ProfileAndCards({
   const [personalCardMsg, setPersonalCardMsg] = useState<string | null>(null);
   const [personalCardErr, setPersonalCardErr] = useState<string | null>(null);
   const [personalCardBusy, setPersonalCardBusy] = useState(false);
+  const [txFilter, setTxFilter] = useState<OperationFilterType>('all');
+  const [txQuery, setTxQuery] = useState('');
+  const [selectedTx, setSelectedTx] = useState<PersonalCardTransaction | null>(
+    null,
+  );
 
   useEffect(() => {
     setFullName(translatePersonName(user.fullName, lang));
@@ -178,6 +198,8 @@ export function ProfileAndCards({
         makeDefault: true,
       });
       onUpdateSession(payload);
+      const addedCar = payload.user?.carModel || newCarModel.trim();
+      onVehicleSwitched?.(addedCar, getVehicleFuelProfile(addedCar).supportedFuels);
       setNewCarModel('');
       setNewCarPlate('');
       setNewCarFuel('metan');
@@ -197,6 +219,9 @@ export function ProfileAndCards({
     try {
       const payload = await setDefaultVehicle(vehicleId);
       onUpdateSession(payload);
+      const activeCar = payload.user?.carModel || user.carModel;
+      setProfileMsg(`${t.vehicleSwitchedSuccessMsg} (${localizeCarModel(activeCar)})`);
+      onVehicleSwitched?.(activeCar, getVehicleFuelProfile(activeCar).supportedFuels);
     } catch (err) {
       setProfileErr(err instanceof Error ? err.message : t.errSwitchCarProfileFailed);
     } finally {
@@ -366,8 +391,19 @@ export function ProfileAndCards({
   }
 
   const defaultCard = user.cards.find((c) => c.isDefault) || user.cards[0];
+  const allowDeleteCard = canDeleteLinkedCard(user.cards);
   const vehicles = getDriverVehicles(user);
   const personalCard = user.personalCard || null;
+  const topUpValidation = validatePersonalCardTopUp(topUpAmountUzs);
+  const filteredPersonalTxs = useMemo(
+    () =>
+      filterPersonalCardTransactions(
+        personalCard?.transactions || [],
+        txFilter,
+        txQuery,
+      ),
+    [personalCard?.transactions, txFilter, txQuery],
+  );
 
   const STYLE_OPTIONS: {
     id: PersonalCardStyle;
@@ -377,26 +413,26 @@ export function ProfileAndCards({
     {
       id: 'cobalt',
       label: t.personalCardStyleCobalt,
-      swatch: 'linear-gradient(135deg, #092C63 0%, #0B57D0 100%)',
+      swatch: '#2563EB',
     },
     {
       id: 'arctic',
       label: t.personalCardStyleArctic,
-      swatch: 'linear-gradient(135deg, #FFFFFF 0%, #D9E8FC 100%)',
+      swatch: '#FFFFFF',
     },
     {
       id: 'night',
       label: t.personalCardStyleNight,
-      swatch: 'linear-gradient(135deg, #051633 0%, #0F408E 100%)',
+      swatch: '#18181B',
     },
   ];
 
   return (
     <div className="space-y-6">
-      {/* Signature Personal dezagamiz Card section */}
+      {/* Signature Personal Card section */}
       <section
         data-testid="personal-card-section"
-        className="dz-section-enter rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-card)] sm:p-8"
+        className="dz-section-enter rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-card)] sm:p-8"
       >
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--dz-border)] pb-4">
           <div>
@@ -425,6 +461,27 @@ export function ProfileAndCards({
             </div>
           )}
         </div>
+
+        {isGuest && (
+          <div
+            data-testid="wallet-guest-limit-notice"
+            className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--dz-border-strong)] bg-[var(--dz-surface-subtle)] px-4 py-3 text-xs"
+          >
+            <span className="min-w-0 flex-1 text-[var(--dz-ink-secondary)]">
+              {t.guestPaymentLimitNote}
+            </span>
+            {onUpgradeFromGuest && (
+              <button
+                type="button"
+                data-testid="wallet-guest-upgrade-btn"
+                onClick={onUpgradeFromGuest}
+                className="dz-focus shrink-0 rounded-lg bg-[var(--dz-primary)] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[var(--dz-primary-hover)]"
+              >
+                {t.guestUpgradeButton}
+              </button>
+            )}
+          </div>
+        )}
 
         {personalCardErr && (
           <div
@@ -484,7 +541,7 @@ export function ProfileAndCards({
                         onClick={() => setIssueTier(tierId)}
                         className={`dz-focus rounded-2xl border p-3.5 text-left transition-all duration-200 ${
                           active
-                            ? 'dz-dark-active-glow border-[var(--dz-primary)] bg-[var(--dz-surface-tint)]'
+                            ? 'border-[var(--dz-primary)] bg-[var(--dz-surface-tint)]'
                             : 'border-[var(--dz-border)] bg-[var(--dz-surface)] hover:border-[var(--dz-border-strong)]'
                         }`}
                       >
@@ -524,13 +581,13 @@ export function ProfileAndCards({
                         onClick={() => setIssueStyle(opt.id)}
                         className={`dz-focus flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left text-xs font-semibold transition-all duration-200 ${
                           active
-                            ? 'dz-dark-active-glow border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] text-[var(--dz-primary)]'
+                            ? 'border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] text-[var(--dz-primary)] dark:text-[#60A5FA]'
                             : 'border-[var(--dz-border)] bg-[var(--dz-surface)] text-[var(--dz-ink)] hover:border-[var(--dz-border-strong)]'
                         }`}
                       >
                         <span
                           aria-hidden="true"
-                          className="h-5 w-7 shrink-0 rounded-md border border-[#B8CEF2]"
+                          className="h-5 w-7 shrink-0 rounded-md border border-[var(--dz-border-strong)]"
                           style={{ background: opt.swatch }}
                         />
                         <span className="truncate">{opt.label}</span>
@@ -573,7 +630,7 @@ export function ProfileAndCards({
                           onClick={() => setInitialTopUpUzs(amt)}
                           className={`dz-focus h-11 rounded-xl border px-3 font-mono-tabular text-xs font-semibold transition-all duration-200 ${
                             active
-                              ? 'dz-dark-active-glow border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white'
+                              ? 'border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white'
                               : 'border-[var(--dz-border)] bg-[var(--dz-surface)] text-[var(--dz-ink)] hover:border-[var(--dz-primary)]'
                           }`}
                         >
@@ -589,7 +646,7 @@ export function ProfileAndCards({
                 type="submit"
                 data-testid="issue-personal-card-btn"
                 disabled={personalCardBusy}
-                className="dz-focus dz-dark-active-glow flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[var(--dz-primary)] px-5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[var(--dz-primary-hover)] disabled:opacity-60"
+                className="dz-focus flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[var(--dz-primary)] px-5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[var(--dz-primary-hover)] disabled:opacity-60"
               >
                 <Sparkles className="h-4 w-4" aria-hidden="true" />
                 <span>
@@ -678,7 +735,7 @@ export function ProfileAndCards({
                       onClick={() => setTopUpAmountUzs(preset)}
                       className={`dz-focus rounded-xl border px-3 py-1.5 font-mono-tabular text-xs font-semibold transition-all duration-200 ${
                         topUpAmountUzs === preset
-                          ? 'dz-dark-active-glow border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white'
+                          ? 'border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white'
                           : 'border-[var(--dz-border)] bg-[var(--dz-surface)] text-[var(--dz-ink)] hover:border-[var(--dz-primary)]'
                       }`}
                     >
@@ -689,25 +746,38 @@ export function ProfileAndCards({
 
                 <div className="mt-3 flex flex-col gap-2.5 sm:flex-row">
                   <input
+                    data-testid="topup-amount-input"
                     type="number"
                     min={10000}
                     max={5000000}
                     step={10000}
                     aria-label={t.personalCardTopUpBtn}
                     value={topUpAmountUzs}
-                    onChange={(e) => setTopUpAmountUzs(Number(e.target.value) || 0)}
+                    onChange={(e) => {
+                      setPersonalCardErr(null);
+                      setTopUpAmountUzs(Number(e.target.value) || 0);
+                    }}
                     className="dz-focus h-11 flex-1 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-3.5 font-mono-tabular text-sm font-bold text-[var(--dz-ink)]"
                   />
                   <button
                     type="submit"
                     data-testid="topup-personal-card-btn"
-                    disabled={personalCardBusy}
-                    className="dz-focus dz-dark-active-glow inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-[var(--dz-primary)] px-5 text-xs font-bold text-white transition-colors hover:bg-[var(--dz-primary-hover)] disabled:opacity-60"
+                    disabled={personalCardBusy || !topUpValidation.valid}
+                    className="dz-focus inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-[var(--dz-primary)] px-5 text-xs font-bold text-white transition-colors hover:bg-[var(--dz-primary-hover)] disabled:cursor-not-allowed disabled:opacity-55"
                   >
                     <Wallet className="h-4 w-4" aria-hidden="true" />
                     <span>{t.personalCardTopUpConfirm}</span>
                   </button>
                 </div>
+                {!topUpValidation.valid && (
+                  <p
+                    data-testid="topup-range-error-hint"
+                    role="alert"
+                    className="mt-2 text-xs font-semibold text-[var(--dz-danger)]"
+                  >
+                    {t.topUpRangeErrorHint}
+                  </p>
+                )}
               </form>
 
               {/* Style switch, Tier switch & Freeze toggle */}
@@ -724,13 +794,13 @@ export function ProfileAndCards({
                         onClick={() => void handleChangeCardDesign({ style: opt.id })}
                         className={`dz-focus inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition-all duration-200 ${
                           active
-                            ? 'dz-dark-active-glow border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] text-[var(--dz-primary)]'
+                            ? 'border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] text-[var(--dz-primary)] dark:text-[#60A5FA]'
                             : 'border-[var(--dz-border)] bg-[var(--dz-surface)] text-[var(--dz-ink)] hover:border-[var(--dz-border-strong)]'
                         }`}
                       >
                         <span
                           aria-hidden="true"
-                          className="h-3.5 w-5 rounded border border-[#B8CEF2]"
+                          className="h-3.5 w-5 rounded border border-[var(--dz-border-strong)]"
                           style={{ background: opt.swatch }}
                         />
                         <span>{opt.label}</span>
@@ -780,6 +850,227 @@ export function ProfileAndCards({
                   </button>
                 </div>
               </div>
+
+              {/* Personal card transaction history ledger */}
+              <div
+                data-testid="personal-card-transactions"
+                className="rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] p-4 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[var(--dz-ink)]">
+                    {t.personalCardTxTitle}
+                  </span>
+                  <span className="rounded-md bg-[var(--dz-surface)] px-2 py-0.5 font-mono-tabular text-[11px] font-semibold text-[var(--dz-ink-muted)]">
+                    {filteredPersonalTxs.length}
+                  </span>
+                </div>
+
+                {personalCard.transactions && personalCard.transactions.length > 0 && (
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex flex-wrap gap-1" role="group" aria-label={t.personalCardTxTitle}>
+                      {(
+                        [
+                          {
+                            id: 'all',
+                            label: t.historyFilterAll,
+                            count: (personalCard.transactions || []).length,
+                          },
+                          {
+                            id: 'refuels',
+                            label: t.historyFilterRefuels,
+                            count: filterPersonalCardTransactions(
+                              personalCard.transactions || [],
+                              'refuels',
+                              '',
+                            ).length,
+                          },
+                          {
+                            id: 'topups',
+                            label: t.historyFilterTopups,
+                            count: filterPersonalCardTransactions(
+                              personalCard.transactions || [],
+                              'topups',
+                              '',
+                            ).length,
+                          },
+                          {
+                            id: 'cashback',
+                            label: t.historyFilterCashback,
+                            count: filterPersonalCardTransactions(
+                              personalCard.transactions || [],
+                              'cashback',
+                              '',
+                            ).length,
+                          },
+                        ] as { id: OperationFilterType; label: string; count: number }[]
+                      ).map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          data-testid={`card-tx-filter-${tab.id}`}
+                          onClick={() => setTxFilter(tab.id)}
+                          className={`dz-focus inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                            txFilter === tab.id
+                              ? 'bg-[var(--dz-primary)] text-white'
+                              : 'border border-[var(--dz-border)] bg-[var(--dz-surface)] text-[var(--dz-ink-secondary)] hover:text-[var(--dz-ink)]'
+                          }`}
+                        >
+                          <span>{tab.label}</span>
+                          <span
+                            className={`rounded px-1 font-mono-tabular text-[10px] ${
+                              txFilter === tab.id
+                                ? 'bg-white/20 text-white'
+                                : 'bg-[var(--dz-surface-subtle)] text-[var(--dz-ink-muted)]'
+                            }`}
+                          >
+                            {tab.count}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="relative sm:w-52">
+                      <Search
+                        className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--dz-ink-muted)]"
+                        aria-hidden="true"
+                      />
+                      <input
+                        type="search"
+                        data-testid="card-tx-search"
+                        value={txQuery}
+                        onChange={(e) => setTxQuery(e.target.value)}
+                        placeholder={t.historySearchPlaceholder}
+                        className="dz-focus h-8 w-full rounded-lg border border-[var(--dz-border)] bg-[var(--dz-surface)] pl-8 pr-3 text-[11px] text-[var(--dz-ink)] placeholder:text-[var(--dz-ink-muted)]"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {!personalCard.transactions || personalCard.transactions.length === 0 ? (
+                  <div
+                    data-testid="wallet-tx-empty"
+                    className="rounded-xl border border-dashed border-[var(--dz-border)] bg-[var(--dz-surface)] p-5 text-center"
+                  >
+                    <Wallet
+                      className="mx-auto h-5 w-5 text-[var(--dz-primary)]"
+                      aria-hidden="true"
+                    />
+                    <div className="mt-2 text-xs font-bold text-[var(--dz-ink)]">
+                      {t.walletEmptyTitle}
+                    </div>
+                    <p className="mt-1 text-[11px] text-[var(--dz-ink-secondary)]">
+                      {t.walletEmptyHint}
+                    </p>
+                  </div>
+                ) : filteredPersonalTxs.length === 0 ? (
+                  <div
+                    data-testid="wallet-tx-empty-filter"
+                    className="rounded-xl border border-dashed border-[var(--dz-border)] bg-[var(--dz-surface)] p-5 text-center"
+                  >
+                    <Search
+                      className="mx-auto h-5 w-5 text-[var(--dz-primary)]"
+                      aria-hidden="true"
+                    />
+                    <div className="mt-2 text-xs font-bold text-[var(--dz-ink)]">
+                      {t.historyFilterEmptyTitle}
+                    </div>
+                    <p className="mt-1 text-[11px] text-[var(--dz-ink-secondary)]">
+                      {t.historyFilterEmptySubtitle}
+                    </p>
+                    <button
+                      type="button"
+                      data-testid="wallet-tx-reset-filter-btn"
+                      onClick={() => {
+                        setTxFilter('all');
+                        setTxQuery('');
+                      }}
+                      className="dz-focus mt-3 inline-flex h-8 items-center gap-1.5 rounded-lg bg-[var(--dz-primary)] px-3 text-[11px] font-semibold text-white hover:bg-[var(--dz-primary-hover)]"
+                    >
+                      <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                      <span>{t.resetFiltersBtn}</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="max-h-60 divide-y divide-[var(--dz-border)] overflow-y-auto pr-1">
+                    {filteredPersonalTxs.slice(0, 20).map((tx) => {
+                      const typeLabel =
+                        tx.type === 'issue_topup'
+                          ? t.personalCardTxTypeIssue
+                          : tx.type === 'topup'
+                            ? t.personalCardTxTypeTopup
+                            : tx.type === 'cashback'
+                              ? t.personalCardTxTypeCashback
+                              : t.personalCardTxTypePayment;
+                      const statusLabel =
+                        tx.type === 'payment'
+                          ? t.operationStatusCompleted
+                          : t.operationStatusCredited;
+                      const isPositive = tx.amountUzs >= 0;
+                      const dateStr = new Intl.DateTimeFormat(
+                        lang === 'en'
+                          ? 'en-US'
+                          : lang === 'uz'
+                            ? 'uz-UZ'
+                            : lang === 'tr'
+                              ? 'tr-TR'
+                              : lang === 'kk'
+                                ? 'kk-KZ'
+                                : 'ru-RU',
+                        {
+                          day: '2-digit',
+                          month: '2-digit',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        },
+                      ).format(new Date(tx.createdAt));
+
+                      return (
+                        <button
+                          key={tx.id}
+                          type="button"
+                          data-testid={`card-tx-row-${tx.id}`}
+                          onClick={() => setSelectedTx(tx)}
+                          className="dz-focus flex w-full items-center justify-between gap-3 rounded-lg px-2 py-2.5 text-left text-xs transition-colors hover:bg-[var(--dz-surface)]"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                                  tx.type === 'cashback'
+                                    ? 'bg-[var(--dz-success-bg)] text-[var(--dz-success)]'
+                                    : tx.type === 'payment'
+                                      ? 'bg-[var(--dz-surface)] text-[var(--dz-ink-secondary)]'
+                                      : 'bg-[var(--dz-surface-tint)] text-[var(--dz-primary)] dark:text-[#60A5FA]'
+                                }`}
+                              >
+                                {typeLabel}
+                              </span>
+                              <span className="truncate font-medium text-[var(--dz-ink)]">
+                                {tx.stationName || tx.description}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 font-mono-tabular text-[11px] text-[var(--dz-ink-muted)]">
+                              {dateStr} · {statusLabel}
+                              {tx.receiptCode ? ` · ${tx.receiptCode}` : ''} ·{' '}
+                              {t.personalCardTxBalanceAfter}: {formatMoney(tx.balanceAfterUzs)}
+                            </div>
+                          </div>
+
+                          <div
+                            className={`shrink-0 font-mono-tabular text-xs font-extrabold ${
+                              isPositive
+                                ? 'text-[var(--dz-success)]'
+                                : 'text-[var(--dz-ink)]'
+                            }`}
+                          >
+                            {isPositive ? `+${formatMoney(tx.amountUzs)}` : `-${formatMoney(Math.abs(tx.amountUzs))}`}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -787,7 +1078,7 @@ export function ProfileAndCards({
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
       {/* Linked cards column */}
-      <section className="dz-section-enter dz-stagger-1 rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-card)] sm:p-8 lg:col-span-7">
+      <section className="dz-section-enter dz-stagger-1 rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-card)] sm:p-8 lg:col-span-7">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--dz-border)] pb-4">
           <div>
             <h1 className="font-display text-2xl font-bold text-[var(--dz-ink)]">
@@ -796,6 +1087,9 @@ export function ProfileAndCards({
             <p className="mt-1 text-sm text-[var(--dz-ink-secondary)]">
               {t.linkedCardsSubtitle}
             </p>
+            <div className="mt-1.5 font-mono-tabular text-[11px] font-semibold text-[var(--dz-ink-muted)]">
+              {t.supportedNetworksLabel}
+            </div>
           </div>
 
           <button
@@ -937,7 +1231,7 @@ export function ProfileAndCards({
               <div>
                 <div className="flex items-center gap-2">
                   <span className="font-display text-sm font-bold text-[var(--dz-ink)]">
-                    {card.network}
+                    {displayCardNetwork(card.network)}
                   </span>
                   <span className="font-mono-tabular text-sm font-medium text-[var(--dz-ink-secondary)]">
                     {card.maskedNumber}
@@ -967,10 +1261,12 @@ export function ProfileAndCards({
 
                 <button
                   type="button"
-                  disabled={busy}
+                  data-testid={`delete-linked-card-${card.id}`}
+                  disabled={busy || !allowDeleteCard}
+                  title={!allowDeleteCard ? t.cannotDeleteLastCardHint : undefined}
                   aria-label={`${t.profileDeleteCardAriaPrefix} ${card.network} ${card.last4}`}
                   onClick={() => handleDeleteCard(card.id)}
-                  className="dz-focus flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--dz-border)] text-[var(--dz-ink-muted)] hover:border-[#F5C2C2] dark:hover:border-[#7A2830] hover:bg-[var(--dz-danger-bg)] hover:text-[var(--dz-danger)]"
+                  className="dz-focus flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--dz-border)] text-[var(--dz-ink-muted)] hover:border-[#F5C2C2] dark:hover:border-[#7A2830] hover:bg-[var(--dz-danger-bg)] hover:text-[var(--dz-danger)] disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <Trash2 className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -978,13 +1274,22 @@ export function ProfileAndCards({
             </div>
           ))}
         </div>
+        {!allowDeleteCard && (
+          <p
+            data-testid="last-card-guard-hint"
+            className="mt-3 flex items-center gap-2 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] px-3.5 py-2 text-xs font-medium text-[var(--dz-ink-secondary)]"
+          >
+            <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--dz-primary)]" aria-hidden="true" />
+            <span>{t.cannotDeleteLastCardHint}</span>
+          </p>
+        )}
       </section>
 
       {/* Driver & Vehicle profile */}
-      <section className="dz-section-enter dz-stagger-2 rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-sm)] sm:p-8 lg:col-span-5">
+      <section className="dz-section-enter dz-stagger-2 rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-sm)] sm:p-8 lg:col-span-5">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--dz-primary)]">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--dz-primary)] dark:text-[#60A5FA]">
               <ShieldCheck className="h-4 w-4" aria-hidden="true" />
               <span>{t.profileAttendantSectionEyebrow}</span>
             </div>
@@ -1000,7 +1305,7 @@ export function ProfileAndCards({
               setProfileErr(null);
               setProfileMsg(null);
             }}
-            className="dz-focus inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[var(--dz-surface-tint)] px-3 py-1.5 text-xs font-semibold text-[var(--dz-primary)] transition-colors hover:bg-[#D8E7FE] dark:hover:bg-[#1E3B6B] whitespace-nowrap"
+            className="dz-focus inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[var(--dz-surface-tint)] px-3 py-1.5 text-xs font-semibold text-[var(--dz-primary)] dark:text-[#60A5FA] transition-colors hover:bg-[var(--dz-primary)]/15 whitespace-nowrap"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{showAddCar ? t.hideForm : t.addNewCarBtn}</span>
@@ -1120,6 +1425,15 @@ export function ProfileAndCards({
                 </select>
               </div>
             </div>
+            {newCarFuel === 'metan' && getVehicleFuelProfile(newCarModel).supportsGas && (
+              <div
+                data-testid="new-car-metan-safety-notice"
+                className="dz-feedback-enter flex items-start gap-2 rounded-xl border border-amber-400/70 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/60 px-3 py-2 text-xs font-semibold text-amber-950 dark:text-amber-100"
+              >
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                <span>{t.metanProfileSafetyWarning}</span>
+              </div>
+            )}
             <button
               type="submit"
               disabled={busy}
@@ -1142,7 +1456,7 @@ export function ProfileAndCards({
                 key={veh.id}
                 className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 text-xs transition-all duration-200 ${
                   veh.isDefault
-                    ? 'dz-dark-active-glow border-[var(--dz-primary)]/40 bg-[var(--dz-surface-tint)]/60'
+                    ? 'border-[var(--dz-primary)]/40 bg-[var(--dz-surface-tint)]/60'
                     : 'border-[var(--dz-border)] bg-[var(--dz-surface-subtle)]'
                 }`}
               >
@@ -1303,18 +1617,127 @@ export function ProfileAndCards({
                 </option>
               ))}
             </select>
+            {preferredFuel === 'metan' && getVehicleFuelProfile(carModel).supportsGas && (
+              <div
+                data-testid="profile-metan-safety-notice"
+                className="dz-feedback-enter mt-2.5 flex items-start gap-2 rounded-xl border border-amber-400/70 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/60 px-3 py-2.5 text-xs font-semibold text-amber-950 dark:text-amber-100"
+              >
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                <span>{t.metanProfileSafetyWarning}</span>
+              </div>
+            )}
           </div>
 
           <button
             type="submit"
             disabled={busy}
-            className="dz-focus flex h-11 w-full items-center justify-center rounded-xl border border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] text-sm font-semibold text-[var(--dz-primary)] transition-colors hover:bg-[#D8E7FE] dark:hover:bg-[#1E3B6B] disabled:opacity-60"
+            className="dz-focus flex h-11 w-full items-center justify-center rounded-xl border border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] text-sm font-semibold text-[var(--dz-primary)] dark:text-[#60A5FA] transition-colors hover:bg-[var(--dz-primary)]/15 disabled:opacity-60"
           >
             {t.saveCarData}
           </button>
         </form>
       </section>
       </div>
+
+      {selectedTx && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          data-testid="card-tx-detail-modal"
+          className="dz-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+        >
+          <div className="dz-modal-card w-full max-w-md rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-2xl">
+            <div className="flex items-center justify-between gap-3 border-b border-[var(--dz-border)] pb-3">
+              <h2 className="font-display text-base font-bold text-[var(--dz-ink)]">
+                {t.operationModalTitle}
+              </h2>
+              <button
+                type="button"
+                aria-label={t.closeAria}
+                onClick={() => setSelectedTx(null)}
+                className="dz-focus flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--dz-border)] text-[var(--dz-ink-secondary)] hover:bg-[var(--dz-surface-subtle)]"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <dl className="mt-4 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-[var(--dz-ink-secondary)]">ID</dt>
+                <dd className="font-mono-tabular font-semibold text-[var(--dz-ink)]">
+                  {selectedTx.id}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-[var(--dz-ink-secondary)]">{t.operationStatusLabel}</dt>
+                <dd>
+                  <span className="rounded-md bg-[var(--dz-success-bg)] px-2 py-0.5 font-semibold text-[var(--dz-success)]">
+                    {selectedTx.type === 'payment'
+                      ? t.operationStatusCompleted
+                      : t.operationStatusCredited}
+                  </span>
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-[var(--dz-ink-secondary)]">{t.operationDateTimeLabel}</dt>
+                <dd className="font-mono-tabular font-medium text-[var(--dz-ink)]">
+                  {new Date(selectedTx.createdAt).toLocaleString(
+                    lang === 'en'
+                      ? 'en-GB'
+                      : lang === 'uz'
+                        ? 'uz-UZ'
+                        : lang === 'tr'
+                          ? 'tr-TR'
+                          : lang === 'kk'
+                            ? 'kk-KZ'
+                            : 'ru-RU',
+                    {
+                      day: '2-digit',
+                      month: '2-digit',
+                      year: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    },
+                  )}
+                </dd>
+              </div>
+              {selectedTx.receiptCode && (
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-[var(--dz-ink-secondary)]">{t.receiptBtn}</dt>
+                  <dd className="font-mono-tabular font-bold text-[var(--dz-primary)]">
+                    {selectedTx.receiptCode}
+                  </dd>
+                </div>
+              )}
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-[var(--dz-ink-secondary)]">{t.personalCardTxTitle}</dt>
+                <dd className="text-right font-semibold text-[var(--dz-ink)]">
+                  {selectedTx.stationName || selectedTx.description}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-[var(--dz-ink-secondary)]">{t.historyColAmount}</dt>
+                <dd
+                  className={`font-mono-tabular text-sm font-extrabold ${
+                    selectedTx.amountUzs >= 0
+                      ? 'text-[var(--dz-success)]'
+                      : 'text-[var(--dz-ink)]'
+                  }`}
+                >
+                  {selectedTx.amountUzs >= 0
+                    ? `+${formatMoney(selectedTx.amountUzs)}`
+                    : `-${formatMoney(Math.abs(selectedTx.amountUzs))}`}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-3 border-t border-[var(--dz-border)] pt-2.5">
+                <dt className="text-[var(--dz-ink-secondary)]">{t.operationBalanceAfterLabel}</dt>
+                <dd className="font-mono-tabular font-bold text-[var(--dz-primary)]">
+                  {formatMoney(selectedTx.balanceAfterUzs)}
+                </dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

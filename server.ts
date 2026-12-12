@@ -9,6 +9,15 @@ import {
   GeminiRouteError,
   runPersonalAssistantChat,
 } from './server/geminiAssistant';
+import {
+  createSmsOtpRecord,
+  dispatchSmsViaProvider,
+  generateServerSmsOtpCode,
+  SMS_OTP_BURST_COOLDOWN_MS,
+  SMS_OTP_TTL_MS,
+  type SmsOtpRecord,
+  verifySmsOtpRecord,
+} from './server/smsService';
 import { UZBEKISTAN_STATIONS } from './src/data/stations';
 import {
   computeMelodyDurationSeconds,
@@ -25,24 +34,28 @@ import {
   FUEL_META,
   formatUzbekPhone,
   generateDezagamizCardNumber,
+  getAvailableRolesForProfile,
   getDriverVehicles,
   getNextOrderStage,
   haversineDistanceKm,
   isGuestExpired,
   maskCardNumber,
+  normalizeAdminProfileRole,
   normalizeDigits,
   normalizeUzbekPlate,
+  parseBayConfirmationInput,
   PERSONAL_CARD_CASHBACK_RATE,
   isFuelEnabledOnStation,
+  resolveCreatorRoleByCode,
   validateCardExpiry,
   validateCardNumber,
   validatePersonalCardTopUp,
   validateUzbekPhone,
   validateUzbekPlate,
-  verifyCreatorCode,
 } from './src/lib/dezagamiz';
 import type {
   AccessRole,
+  AdminProfileRole,
   CreatorDemoEvent,
   CreatorOverview,
   DezagamizPersonalCard,
@@ -57,6 +70,7 @@ import type {
   MusicPreferences,
   PersonalCardStyle,
   PersonalCardTier,
+  PersonalCardTransaction,
   PersonalTrack,
   StationOperationalStatus,
   StationQueueLevel,
@@ -75,6 +89,7 @@ interface DbState {
   users: Record<string, DriverUser>;
   sessions: Record<string, string>; // sessionId -> userId
   creatorSessions: Record<string, AccessRole>; // sessionId -> 'admin' | 'driver'
+  creatorAdminProfiles?: Record<string, AdminProfileRole>; // sessionId -> admin role profile
   guests: Record<string, GuestRecord>; // deviceToken -> GuestRecord
   guestSessions: Record<string, string>; // sessionId -> deviceToken
   stationOverrides: Record<string, StationOverride>;
@@ -82,6 +97,7 @@ interface DbState {
   events?: CreatorDemoEvent[];
   musicTracks: Record<string, PersonalTrack[]>;
   musicPrefs: Record<string, MusicPreferences>;
+  smsOtps?: Record<string, SmsOtpRecord>;
 }
 
 const DATA_DIR = path.resolve(process.cwd(), '.data');
@@ -104,18 +120,90 @@ function loadDb(): DbState {
             }
           }
         }
+        const normalizedAdminProfiles: Record<string, AdminProfileRole> = {};
+        if (
+          parsed.creatorAdminProfiles &&
+          typeof parsed.creatorAdminProfiles === 'object'
+        ) {
+          for (const [k, v] of Object.entries(parsed.creatorAdminProfiles)) {
+            const norm = normalizeAdminProfileRole(v);
+            if (norm) {
+              normalizedAdminProfiles[k] = norm;
+            }
+          }
+        }
+        const upgradeBrandText = (value: string | undefined): string =>
+          typeof value === 'string'
+            ? value
+                .replace(/\bGUEST (?:DEZAGAMIZ|GAZPAY)\b/g, 'GUEST VELTRIX')
+                .replace(/\bГость (?:dezagamiz|GazPay)\b/gi, 'Гость Veltrix')
+                .replace(/\b(?:dezagamiz|GazPay)\b/gi, 'Veltrix')
+            : '';
+
+        const normalizeDriverRecord = (driver: DriverUser): DriverUser => {
+          const nextFullName =
+            driver.fullName === 'Гость dezagamiz' ||
+            driver.fullName === 'Гость GazPay'
+              ? 'Гость Veltrix'
+              : driver.fullName;
+          const nextCard = driver.personalCard
+            ? {
+                ...driver.personalCard,
+                holderName: upgradeBrandText(driver.personalCard.holderName),
+                transactions: Array.isArray(driver.personalCard.transactions)
+                  ? driver.personalCard.transactions.map((tx) => ({
+                      ...tx,
+                      description: upgradeBrandText(tx.description),
+                      stationName: tx.stationName
+                        ? upgradeBrandText(tx.stationName)
+                        : tx.stationName,
+                    }))
+                  : [],
+              }
+            : driver.personalCard;
+          return {
+            ...driver,
+            fullName: nextFullName,
+            personalCard: nextCard,
+          };
+        };
+
+        const upgradedUsers: Record<string, DriverUser> = {};
+        for (const [k, u] of Object.entries(parsed.users)) {
+          upgradedUsers[k] = normalizeDriverRecord(u);
+        }
+
+        const upgradedOrders = parsed.orders.map((ord) => ({
+          ...ord,
+          stationName: upgradeBrandText(ord.stationName),
+          cardNetwork:
+            ord.cardNetwork === 'dezagamiz' || ord.cardNetwork === 'GazPay'
+              ? 'Veltrix'
+              : ord.cardNetwork,
+        }));
+
         return {
-          users: parsed.users,
+          users: upgradedUsers,
           sessions: parsed.sessions,
           creatorSessions: normalizedCreatorSessions,
-          guests: parsed.guests && typeof parsed.guests === 'object' ? parsed.guests : {},
+          creatorAdminProfiles: normalizedAdminProfiles,
+          guests:
+            parsed.guests && typeof parsed.guests === 'object'
+              ? parsed.guests
+              : {},
           guestSessions:
             parsed.guestSessions && typeof parsed.guestSessions === 'object'
               ? parsed.guestSessions
               : {},
           stationOverrides: parsed.stationOverrides || {},
-          orders: parsed.orders,
-          events: Array.isArray(parsed.events) ? parsed.events : [],
+          orders: upgradedOrders,
+          events: Array.isArray(parsed.events)
+            ? parsed.events.map((ev) => ({
+                ...ev,
+                title: ev.title ? upgradeBrandText(ev.title) : ev.title,
+                detail: ev.detail ? upgradeBrandText(ev.detail) : ev.detail,
+              }))
+            : [],
           musicTracks:
             parsed.musicTracks && typeof parsed.musicTracks === 'object'
               ? parsed.musicTracks
@@ -123,6 +211,10 @@ function loadDb(): DbState {
           musicPrefs:
             parsed.musicPrefs && typeof parsed.musicPrefs === 'object'
               ? parsed.musicPrefs
+              : {},
+          smsOtps:
+            parsed.smsOtps && typeof parsed.smsOtps === 'object'
+              ? parsed.smsOtps
               : {},
         };
       }
@@ -134,6 +226,7 @@ function loadDb(): DbState {
     users: {},
     sessions: {},
     creatorSessions: {},
+    creatorAdminProfiles: {},
     guests: {},
     guestSessions: {},
     stationOverrides: {},
@@ -141,6 +234,7 @@ function loadDb(): DbState {
     events: [],
     musicTracks: {},
     musicPrefs: {},
+    smsOtps: {},
   };
 }
 
@@ -316,6 +410,13 @@ function buildSessionPayload(
   const creatorRole =
     sessionId && db.creatorSessions[sessionId] ? db.creatorSessions[sessionId] : null;
   const isCreator = Boolean(creatorRole);
+  const adminProfileRole: AdminProfileRole | null =
+    isCreator && sessionId
+      ? normalizeAdminProfileRole(db.creatorAdminProfiles?.[sessionId]) || 'boss'
+      : null;
+  const availableAdminRoles: AdminProfileRole[] = isCreator
+    ? getAvailableRolesForProfile(adminProfileRole)
+    : [];
 
   const guestToken = sessionId ? db.guestSessions[sessionId] : undefined;
   const guestRecord = guestToken ? db.guests[guestToken] : undefined;
@@ -329,6 +430,8 @@ function buildSessionPayload(
       authenticated: false,
       isCreator,
       creatorRole,
+      adminProfileRole,
+      availableAdminRoles,
       isGuest: false,
       guestExpiresAt: null,
       guestExpired: true,
@@ -343,6 +446,8 @@ function buildSessionPayload(
       authenticated: false,
       isCreator,
       creatorRole,
+      adminProfileRole,
+      availableAdminRoles,
       isGuest: false,
       guestExpiresAt: null,
       user: null,
@@ -359,6 +464,8 @@ function buildSessionPayload(
     authenticated: true,
     isCreator,
     creatorRole,
+    adminProfileRole,
+    availableAdminRoles,
     isGuest,
     guestExpiresAt: isGuest && guestRecord ? guestRecord.expiresAt : null,
     user,
@@ -400,7 +507,7 @@ function ensureDemoDriverInDb(db: DbState): DriverUser {
       receiptCode: 'DZ-482910',
       userId: demoId,
       stationId: 'st-tashkent-chilonzor',
-      stationName: 'dezagamiz АГНКС Чиланзар-14',
+      stationName: 'Veltrix АГНКС Чиланзар-14',
       stationAddress: 'ул. Бунёдкор, 42, Чиланзарский р-н',
       city: 'Ташкент',
       bayNumber: 2,
@@ -433,6 +540,7 @@ function ensureDemoDriverInDb(db: DbState): DriverUser {
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '8mb' }));
+  const orderIdempotencyCache = new Map<string, string>();
 
   // Health endpoint
   app.get('/api/health', (_req, res) => {
@@ -446,6 +554,96 @@ async function startServer() {
     const userId = sessionId ? db.sessions[sessionId] : undefined;
     const user = userId ? db.users[userId] || null : null;
     res.json(buildSessionPayload(db, user, sessionId));
+  });
+
+  // Generate & dispatch SMS OTP server-side without ever returning the code to the client UI
+  app.post('/api/auth/send-sms', async (req, res) => {
+    const rawPhone = typeof req.body?.phone === 'string' ? req.body.phone : '';
+    const cleanPhone = formatUzbekPhone(rawPhone);
+    if (!validateUzbekPhone(cleanPhone)) {
+      return res.status(400).json({
+        ok: false,
+        errorCode: 'INVALID_PHONE',
+        error: 'Введите корректный номер телефона (+998 XX XXX XX XX)',
+      });
+    }
+
+    const phoneDigits = normalizeDigits(cleanPhone);
+    const db = loadDb();
+    db.smsOtps = db.smsOtps || {};
+    const existing = db.smsOtps[phoneDigits];
+    const nowMs = Date.now();
+    if (existing && nowMs - existing.lastSentAt < SMS_OTP_BURST_COOLDOWN_MS) {
+      return res.status(429).json({
+        ok: false,
+        errorCode: 'SMS_RATE_LIMITED',
+        error: 'Слишком частые запросы. Подождите пару секунд.',
+      });
+    }
+
+    const code = generateServerSmsOtpCode();
+    db.smsOtps[phoneDigits] = createSmsOtpRecord(phoneDigits, code, nowMs);
+    saveDb(db);
+
+    try {
+      const dispatchResult = await dispatchSmsViaProvider({
+        phone: cleanPhone,
+        code,
+      });
+      return res.json({
+        ok: true,
+        sent: true,
+        expiresInSeconds: Math.floor(SMS_OTP_TTL_MS / 1000),
+        provider: dispatchResult.provider,
+      });
+    } catch {
+      return res.status(502).json({
+        ok: false,
+        errorCode: 'SMS_SEND_FAILED',
+        error: 'Не удалось отправить SMS. Попробуйте снова позже.',
+      });
+    }
+  });
+
+  // Verify user-entered SMS OTP code server-side
+  app.post('/api/auth/verify-sms', (req, res) => {
+    const rawPhone = typeof req.body?.phone === 'string' ? req.body.phone : '';
+    const rawCode = typeof req.body?.code === 'string' ? req.body.code : '';
+    const cleanPhone = formatUzbekPhone(rawPhone);
+
+    if (!validateUzbekPhone(cleanPhone)) {
+      return res.status(400).json({
+        ok: false,
+        verified: false,
+        errorCode: 'INVALID_PHONE',
+        error: 'Введите корректный номер телефона (+998 XX XXX XX XX)',
+      });
+    }
+
+    const phoneDigits = normalizeDigits(cleanPhone);
+    const db = loadDb();
+    db.smsOtps = db.smsOtps || {};
+    const record = db.smsOtps[phoneDigits];
+    const verification = verifySmsOtpRecord(record, phoneDigits, rawCode);
+
+    if (verification.updatedRecord) {
+      db.smsOtps[phoneDigits] = verification.updatedRecord;
+      saveDb(db);
+    }
+
+    if (!verification.ok) {
+      return res.status(400).json({
+        ok: false,
+        verified: false,
+        errorCode: verification.errorCode || 'OTP_INVALID',
+        error: 'Неверный или просроченный код подтверждения из SMS',
+      });
+    }
+
+    return res.json({
+      ok: true,
+      verified: true,
+    });
   });
 
   // Register driver AND bind mandatory credit/bank card in one atomic gate
@@ -605,7 +803,7 @@ async function startServer() {
       const guestUserId = `usr-guest-${crypto.randomUUID().slice(0, 8)}`;
       guestUser = {
         id: guestUserId,
-        fullName: 'Гость dezagamiz',
+        fullName: 'Гость Veltrix',
         phone: '+998 90 000 00 03',
         carModel: 'Chevrolet Cobalt (Гость)',
         plateNumber: '01 G 003 DZ',
@@ -618,7 +816,7 @@ async function startServer() {
             maskedNumber: '8600 •••• •••• 0003',
             last4: '0003',
             expiry: '12/29',
-            holderName: 'GUEST DEZAGAMIZ',
+            holderName: 'GUEST VELTRIX',
             isDefault: true,
             addedAt: nowIso,
           },
@@ -637,7 +835,7 @@ async function startServer() {
     } else if (!guestUser) {
       guestUser = {
         id: guestRecord.userId,
-        fullName: 'Гость dezagamiz',
+        fullName: 'Гость Veltrix',
         phone: '+998 90 000 00 03',
         carModel: 'Chevrolet Cobalt (Гость)',
         plateNumber: '01 G 003 DZ',
@@ -650,7 +848,7 @@ async function startServer() {
             maskedNumber: '8600 •••• •••• 0003',
             last4: '0003',
             expiry: '12/29',
-            holderName: 'GUEST DEZAGAMIZ',
+            holderName: 'GUEST VELTRIX',
             isDefault: true,
             addedAt: nowIso,
           },
@@ -695,6 +893,9 @@ async function startServer() {
     if (sessionId) {
       if (db.sessions[sessionId]) delete db.sessions[sessionId];
       if (db.creatorSessions[sessionId]) delete db.creatorSessions[sessionId];
+      if (db.creatorAdminProfiles?.[sessionId]) {
+        delete db.creatorAdminProfiles[sessionId];
+      }
       if (db.guestSessions[sessionId]) delete db.guestSessions[sessionId];
       saveDb(db);
     }
@@ -702,14 +903,22 @@ async function startServer() {
     return res.json({ ok: true });
   });
 
-  // Creator unlock using secret code MorzhowichKittisiwich88
+  // Creator/Admin unlock using role-based passwords
   app.post('/api/creator/unlock', (req, res) => {
     const code = typeof req.body?.code === 'string' ? req.body.code : '';
     const requestedRole: AccessRole =
       req.body?.role === 'driver' ? 'driver' : 'admin';
-    if (!verifyCreatorCode(code)) {
+    const preferredProfileRole = normalizeAdminProfileRole(
+      req.body?.adminProfileRole,
+    );
+    const adminProfileRole = resolveCreatorRoleByCode(
+      code,
+      preferredProfileRole,
+    );
+    if (!adminProfileRole) {
       return res.status(403).json({
-        error: 'Неверный код создателя. Доступ к разделу закрыт.',
+        error: 'Неверный пароль доступа. Проверьте код и попробуйте снова.',
+        errorCode: 'INVALID_CREATOR_CODE',
       });
     }
 
@@ -719,6 +928,8 @@ async function startServer() {
       sessionId = crypto.randomUUID();
     }
     db.creatorSessions[sessionId] = requestedRole;
+    if (!db.creatorAdminProfiles) db.creatorAdminProfiles = {};
+    db.creatorAdminProfiles[sessionId] = adminProfileRole;
 
     let userId = db.sessions[sessionId];
     let user = userId ? db.users[userId] || null : null;
@@ -726,6 +937,13 @@ async function startServer() {
       user = ensureDemoDriverInDb(db);
       db.sessions[sessionId] = user.id;
     }
+
+    recordDemoEvent(
+      db,
+      'security',
+      'Скрытый вход в админ-панель',
+      `Авторизована роль: ${adminProfileRole}`,
+    );
 
     saveDb(db);
 
@@ -743,8 +961,21 @@ async function startServer() {
     const { db, sessionId } = auth;
     const requestedRole: AccessRole =
       req.body?.role === 'driver' ? 'driver' : 'admin';
+    const requestedProfileRole = normalizeAdminProfileRole(
+      req.body?.adminProfileRole,
+    );
 
     db.creatorSessions[sessionId] = requestedRole;
+
+    if (requestedProfileRole) {
+      if (!db.creatorAdminProfiles) db.creatorAdminProfiles = {};
+      const currentProfile =
+        normalizeAdminProfileRole(db.creatorAdminProfiles[sessionId]) || 'boss';
+      const allowedProfiles = getAvailableRolesForProfile(currentProfile);
+      if (allowedProfiles.includes(requestedProfileRole)) {
+        db.creatorAdminProfiles[sessionId] = requestedProfileRole;
+      }
+    }
 
     let userId = db.sessions[sessionId];
     let user = userId ? db.users[userId] || null : null;
@@ -762,6 +993,9 @@ async function startServer() {
     const sessionId = getSessionId(req);
     if (sessionId && db.creatorSessions[sessionId]) {
       delete db.creatorSessions[sessionId];
+      if (db.creatorAdminProfiles?.[sessionId]) {
+        delete db.creatorAdminProfiles[sessionId];
+      }
       saveDb(db);
     }
     const userId = sessionId ? db.sessions[sessionId] : undefined;
@@ -1446,7 +1680,7 @@ async function startServer() {
     try {
       const tileRes = await fetch(upstreamUrl, {
         headers: {
-          'User-Agent': 'dezagamiz-uzbekistan/1.0 (+https://dezagamiz.app)',
+          'User-Agent': 'veltrix-uzbekistan/1.0 (+https://veltrix.app)',
           Accept: 'image/jpeg,image/png,image/*;q=0.8',
         },
         signal: controller.signal,
@@ -1745,7 +1979,7 @@ async function startServer() {
     const { db, user } = auth;
     if (user.cards.length <= 1) {
       return res.status(400).json({
-        error: 'Нельзя удалить единственную карту: для работы в dezagamiz нужна минимум одна привязанная карта.',
+        error: 'Нельзя удалить единственную карту: для работы в Veltrix нужна минимум одна привязанная карта.',
       });
     }
     const remaining = user.cards.filter((c) => c.id !== req.params.id);
@@ -1920,7 +2154,7 @@ async function startServer() {
 
     if (user.personalCard) {
       return res.status(409).json({
-        error: 'Персональная карта dezagamiz уже оформлена для вашего аккаунта',
+        error: 'Персональная карта Veltrix уже оформлена для вашего аккаунта',
       });
     }
 
@@ -1949,6 +2183,21 @@ async function startServer() {
     const expMonth = String(now.getUTCMonth() + 1).padStart(2, '0');
     const expYear = String((now.getUTCFullYear() + 4) % 100).padStart(2, '0');
 
+    const starterAmount = initialTopUp > 0 ? Math.round(initialTopUp) : 0;
+    const initialTransactions: PersonalCardTransaction[] =
+      starterAmount > 0
+        ? [
+            {
+              id: `tx-${crypto.randomUUID().slice(0, 8)}`,
+              type: 'issue_topup',
+              amountUzs: starterAmount,
+              balanceAfterUzs: starterAmount,
+              description: 'Стартовое пополнение при выпуске карты Veltrix',
+              createdAt: now.toISOString(),
+            },
+          ]
+        : [];
+
     const issuedCard: DezagamizPersonalCard = {
       id: `dzc-${crypto.randomUUID().slice(0, 8)}`,
       cardNumber,
@@ -1958,13 +2207,14 @@ async function startServer() {
       expiry: `${expMonth}/${expYear}`,
       tier,
       style,
-      balanceUzs: initialTopUp > 0 ? Math.round(initialTopUp) : 0,
+      balanceUzs: starterAmount,
       bonusUzs: 0,
       cashbackRate: PERSONAL_CARD_CASHBACK_RATE[tier],
       isFrozen: false,
       carModel: user.carModel,
       plateNumber: user.plateNumber,
       issuedAt: now.toISOString(),
+      transactions: initialTransactions,
     };
 
     user.personalCard = issuedCard;
@@ -1978,16 +2228,29 @@ async function startServer() {
     if (!auth) return;
     const { db, user } = auth;
     if (!user.personalCard) {
-      return res.status(404).json({ error: 'Сначала оформите персональную карту dezagamiz' });
+      return res.status(404).json({ error: 'Сначала оформите персональную карту Veltrix' });
     }
     const amountUzs = Number(req.body?.amountUzs);
     const check = validatePersonalCardTopUp(amountUzs);
     if (!check.valid) {
       return res.status(400).json({ error: check.error });
     }
+    const credit = Math.round(amountUzs);
     user.personalCard.balanceUzs = Math.round(
-      (user.personalCard.balanceUzs || 0) + amountUzs,
+      (user.personalCard.balanceUzs || 0) + credit,
     );
+    const prevTxs = Array.isArray(user.personalCard.transactions)
+      ? user.personalCard.transactions
+      : [];
+    const topUpTx: PersonalCardTransaction = {
+      id: `tx-${crypto.randomUUID().slice(0, 8)}`,
+      type: 'topup',
+      amountUzs: credit,
+      balanceAfterUzs: user.personalCard.balanceUzs,
+      description: 'Пополнение баланса карты Veltrix',
+      createdAt: new Date().toISOString(),
+    };
+    user.personalCard.transactions = [topUpTx, ...prevTxs].slice(0, 50);
     db.users[user.id] = user;
     saveDb(db);
     return res.json(buildSessionPayload(db, user, auth.sessionId));
@@ -1998,7 +2261,7 @@ async function startServer() {
     if (!auth) return;
     const { db, user } = auth;
     if (!user.personalCard) {
-      return res.status(404).json({ error: 'Персональная карта dezagamiz не оформлена' });
+      return res.status(404).json({ error: 'Персональная карта Veltrix не оформлена' });
     }
     const { style, tier } = req.body ?? {};
     if (style === 'cobalt' || style === 'arctic' || style === 'night') {
@@ -2019,7 +2282,7 @@ async function startServer() {
     if (!auth) return;
     const { db, user } = auth;
     if (!user.personalCard) {
-      return res.status(404).json({ error: 'Персональная карта dezagamiz не оформлена' });
+      return res.status(404).json({ error: 'Персональная карта Veltrix не оформлена' });
     }
     user.personalCard.isFrozen =
       typeof req.body?.isFrozen === 'boolean'
@@ -2036,6 +2299,22 @@ async function startServer() {
     if (!auth) return;
     const { db, user } = auth;
 
+    const rawIdempotencyKey =
+      typeof req.body?.idempotencyKey === 'string'
+        ? req.body.idempotencyKey.trim().slice(0, 64)
+        : '';
+    if (rawIdempotencyKey) {
+      const cachedOrderId = orderIdempotencyCache.get(
+        `${user.id}:${rawIdempotencyKey}`,
+      );
+      if (
+        cachedOrderId &&
+        db.orders.some((o) => o.id === cachedOrderId && o.userId === user.id)
+      ) {
+        return res.json(buildSessionPayload(db, user, auth.sessionId));
+      }
+    }
+
     const existingActive = db.orders.find(
       (o) => o.userId === user.id && o.stage !== 'completed',
     );
@@ -2050,7 +2329,7 @@ async function startServer() {
     const liveStations = getLiveStations(db);
     const station = liveStations.find((s) => s.id === stationId);
     if (!station) {
-      return res.status(400).json({ error: 'Выберите станцию dezagamiz' });
+      return res.status(400).json({ error: 'Выберите станцию Veltrix' });
     }
     if (station.operationalStatus === 'maintenance') {
       return res.status(400).json({ error: 'Выбранная станция сейчас на техобслуживании' });
@@ -2059,9 +2338,16 @@ async function startServer() {
     if (!bay || !bay.available) {
       return res.status(400).json({ error: 'Выбранная колонка сейчас занята' });
     }
+    const fuelKey = fuelCode as FuelCode;
     if (typeof bayCode === 'string') {
-      const expectedCode = computeBayDisplayCode(station.id, bay.number);
-      if (bayCode.trim() !== expectedCode) {
+      const expectedCode = computeBayDisplayCode(station.id, bay.number, fuelKey);
+      const fallbackBaseCode = computeBayDisplayCode(station.id, bay.number);
+      const parsedBay = parseBayConfirmationInput(bayCode, bay.number);
+      const codeMatches =
+        parsedBay.matchesBay &&
+        (parsedBay.extractedCode === expectedCode ||
+          parsedBay.extractedCode === fallbackBaseCode);
+      if (!codeMatches) {
         recordDemoEvent(
           db,
           'security',
@@ -2074,7 +2360,6 @@ async function startServer() {
         });
       }
     }
-    const fuelKey = fuelCode as FuelCode;
     const pricePerUnit = station.prices[fuelKey];
     if (
       !pricePerUnit ||
@@ -2098,15 +2383,18 @@ async function startServer() {
     let paymentCardNetwork: FuelOrder['cardNetwork'];
     let cashbackUzs: number | undefined;
 
+    const receiptCode = `DZ-${Math.floor(100000 + Math.random() * 900000)}`;
+    const nowIso = new Date().toISOString();
+
     if (usePersonalCard && user.personalCard) {
       if (user.personalCard.isFrozen) {
         return res.status(400).json({
-          error: 'Персональная карта dezagamiz заморожена. Разморозьте её в разделе «Карта и авто».',
+          error: 'Персональная карта Veltrix заморожена. Разморозьте её в разделе «Карта и авто».',
         });
       }
       if (user.personalCard.balanceUzs < Math.round(numericAmount)) {
         return res.status(400).json({
-          error: 'Недостаточно средств на персональной карте dezagamiz. Пополните баланс.',
+          error: 'Недостаточно средств на персональной карте Veltrix. Пополните баланс.',
         });
       }
       user.personalCard.balanceUzs = Math.round(
@@ -2119,11 +2407,40 @@ async function startServer() {
       user.personalCard.bonusUzs = Math.round(
         (user.personalCard.bonusUzs || 0) + cashbackUzs,
       );
+
+      const prevTxs = Array.isArray(user.personalCard.transactions)
+        ? user.personalCard.transactions
+        : [];
+      const newTxs: PersonalCardTransaction[] = [
+        {
+          id: `tx-${crypto.randomUUID().slice(0, 8)}`,
+          type: 'payment',
+          amountUzs: -Math.round(numericAmount),
+          balanceAfterUzs: user.personalCard.balanceUzs,
+          description: `${FUEL_META[fuelKey].label} · №${bay.number}`,
+          stationName: station.name,
+          receiptCode,
+          createdAt: nowIso,
+        },
+      ];
+      if (cashbackUzs > 0) {
+        newTxs.unshift({
+          id: `tx-${crypto.randomUUID().slice(0, 8)}`,
+          type: 'cashback',
+          amountUzs: cashbackUzs,
+          balanceAfterUzs: user.personalCard.balanceUzs,
+          description: `Кэшбэк ${Math.round((PERSONAL_CARD_CASHBACK_RATE[user.personalCard.tier] ?? 0.03) * 100)}% (${receiptCode})`,
+          stationName: station.name,
+          receiptCode,
+          createdAt: nowIso,
+        });
+      }
+      user.personalCard.transactions = [...newTxs, ...prevTxs].slice(0, 50);
       db.users[user.id] = user;
 
       paymentCardId = user.personalCard.id;
       paymentCardMasked = user.personalCard.maskedNumber;
-      paymentCardNetwork = 'dezagamiz';
+      paymentCardNetwork = 'Veltrix';
     } else {
       const card =
         user.cards.find((c) => c.id === cardId) ||
@@ -2139,10 +2456,9 @@ async function startServer() {
       station.attendants[0];
 
     const targetVolume = calculateFuelVolume(numericAmount, pricePerUnit);
-    const nowIso = new Date().toISOString();
     const order: FuelOrder = {
       id: `ord-${crypto.randomUUID().slice(0, 8)}`,
-      receiptCode: `DZ-${Math.floor(100000 + Math.random() * 900000)}`,
+      receiptCode,
       userId: user.id,
       stationId: station.id,
       stationName: station.name,
@@ -2170,6 +2486,13 @@ async function startServer() {
     };
 
     db.orders.push(order);
+    if (rawIdempotencyKey) {
+      if (orderIdempotencyCache.size >= 500) {
+        const oldestKey = orderIdempotencyCache.keys().next().value;
+        if (oldestKey) orderIdempotencyCache.delete(oldestKey);
+      }
+      orderIdempotencyCache.set(`${user.id}:${rawIdempotencyKey}`, order.id);
+    }
     recordDemoEvent(
       db,
       'order',
@@ -2632,7 +2955,7 @@ async function startServer() {
 
   const PORT = Number(process.env.PORT || 3000);
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`dezagamiz server running on http://0.0.0.0:${PORT}`);
+    console.log(`Veltrix server running on http://0.0.0.0:${PORT}`);
   });
 }
 

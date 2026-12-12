@@ -1,23 +1,35 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildRepeatOrderDraft,
   calculateFuelVolume,
   calculatePersonalCardCashback,
   canAccessApp,
   DRIVER_VIEW_ORDER,
   detectCardNetwork,
   detectClosestCity,
+  displayCardNetwork,
   DEZAGAMIZ_CARD_BIN,
+  estimateDriveTimeMinutes,
   filterStationsByCity,
   formatDezagamizCardGroups,
   formatUzbekPhone,
   formatUzs,
   generateDezagamizCardNumber,
+  generateSmsVerificationCode,
   getNextOrderStage,
   getNextThemeMode,
+  loadRecentOrdersFromStorage,
   maskCardNumber,
+  mergeOrdersWithLocalHistory,
   normalizeThemeMode,
+  parseBayConfirmationInput,
   passesLuhn,
+  RECENT_ORDERS_STORAGE_KEY,
+  resolveAvailableAdminRolesByCode,
+  resolveCreatorRoleByCode,
+  saveRecentOrdersToStorage,
+  type StorageLike,
   THEME_SWITCH_DURATION_MS,
   UZBEKISTAN_CITY_CENTERS,
   validateCardExpiry,
@@ -26,7 +38,17 @@ import {
   validateUzbekPhone,
   validateUzbekPlate,
   verifyCreatorCode,
+  verifySmsCode,
 } from './dezagamiz';
+import {
+  createSmsOtpRecord,
+  generateServerSmsOtpCode,
+  hashSmsOtpCode,
+  maskPhoneForServerLog,
+  SMS_OTP_MAX_ATTEMPTS,
+  SMS_OTP_TTL_MS,
+  verifySmsOtpRecord,
+} from '../../server/smsService';
 import {
   computeMelodyDurationSeconds,
   exportMelodyWavBytes,
@@ -36,7 +58,7 @@ import {
   PRESET_MELODIES,
   sanitizeMelodyNotes,
 } from './melodyEngine';
-import type { DriverUser } from '../types/dezagamiz';
+import type { DriverUser, FuelOrder } from '../types/dezagamiz';
 
 test('Uzbekistan phone formatting and validation', () => {
   assert.equal(formatUzbekPhone('901234567'), '+998 90 123 45 67');
@@ -128,12 +150,38 @@ test('Entry gate enforces both registration and at least one linked card', () =>
   assert.equal(canAccessApp({ ...verifiedUser, isRegistered: false }), false);
 });
 
-test('Creator access code verification strictly requires MorzhowichKittisiwich88', () => {
+test('Creator access code verification maps each of the 4 passwords strictly 1-to-1 to Boss, Admin, Operator, and Moderator and rejects invalid codes', () => {
+  assert.equal(verifyCreatorCode('DezagamizBoss88'), true);
+  assert.equal(verifyCreatorCode(' DezagamizBoss88 '), true);
   assert.equal(verifyCreatorCode('MorzhowichKittisiwich88'), true);
   assert.equal(verifyCreatorCode(' MorzhowichKittisiwich88 '), true);
-  assert.equal(verifyCreatorCode('Morzhowich88'), false);
+  assert.equal(verifyCreatorCode('OperatorAGNKC77'), true);
+  assert.equal(verifyCreatorCode('JuryDemo2026'), true);
+
+  assert.deepEqual(resolveAvailableAdminRolesByCode('DezagamizBoss88'), ['boss']);
+  assert.deepEqual(resolveAvailableAdminRolesByCode('MorzhowichKittisiwich88'), ['admin']);
+  assert.deepEqual(resolveAvailableAdminRolesByCode('OperatorAGNKC77'), ['operator']);
+  assert.deepEqual(resolveAvailableAdminRolesByCode('JuryDemo2026'), ['moderator']);
+
+  assert.equal(resolveCreatorRoleByCode('DezagamizBoss88'), 'boss');
+  assert.equal(resolveCreatorRoleByCode('DezagamizBoss88', 'admin'), 'boss');
+  assert.equal(resolveCreatorRoleByCode('MorzhowichKittisiwich88'), 'admin');
+  assert.equal(resolveCreatorRoleByCode('MorzhowichKittisiwich88', 'boss'), 'admin');
+  assert.equal(resolveCreatorRoleByCode('OperatorAGNKC77'), 'operator');
+  assert.equal(resolveCreatorRoleByCode('OperatorAGNKC77', 'boss'), 'operator');
+  assert.equal(resolveCreatorRoleByCode('JuryDemo2026'), 'moderator');
+  assert.equal(resolveCreatorRoleByCode('JuryDemo2026', 'admin'), 'moderator');
+
+  // Legacy / wrong case / invalid passwords rejected
+  assert.equal(resolveCreatorRoleByCode('DezagamizBoss2026'), null);
+  assert.equal(resolveCreatorRoleByCode('dezagamizboss88'), null);
+  assert.equal(resolveCreatorRoleByCode('morzhowichkittisiwich88'), null);
+  assert.equal(resolveCreatorRoleByCode('operatoragnkc77'), null);
+  assert.equal(resolveCreatorRoleByCode('jurydemo2026'), null);
+  assert.equal(verifyCreatorCode('DezagamizBoss2026'), false);
+  assert.equal(verifyCreatorCode('dezagamizboss88'), false);
   assert.equal(verifyCreatorCode('morzhowichkittisiwich88'), false);
-  assert.equal(verifyCreatorCode('Morzhowich'), false);
+  assert.equal(verifyCreatorCode('operatoragnkc77'), false);
   assert.equal(verifyCreatorCode(''), false);
 });
 
@@ -143,6 +191,7 @@ import {
   computeBayDisplayCode,
   computeGuestExpiresAt,
   findNearestStationForFuel,
+  formatBayQrPayload,
   formatCoordinates,
   formatDistanceShort,
   formatGuestRemaining,
@@ -763,6 +812,17 @@ test('All station names, addresses, attendants, shift badges, person names, and 
   assert.equal(translatePersonName('Гость dezagamiz', 'kk'), 'dezagamiz қонағы');
   assert.equal(translatePersonName('Гость dezagamiz', 'tr'), 'dezagamiz Misafiri');
 
+  assert.equal(translatePersonName('Гость GazPay', 'ru'), 'Гость GazPay');
+  assert.equal(translatePersonName('Гость GazPay', 'en'), 'GazPay Guest');
+  assert.equal(translatePersonName('Гость GazPay', 'uz'), 'GazPay mehmoni');
+  assert.equal(translatePersonName('Гость GazPay', 'kk'), 'GazPay қонағы');
+  assert.equal(translatePersonName('Гость GazPay', 'tr'), 'GazPay Misafiri');
+  assert.equal(translatePersonName('Гость Veltrix', 'ru'), 'Гость Veltrix');
+  assert.equal(translatePersonName('Гость Veltrix', 'en'), 'Veltrix Guest');
+  assert.equal(translatePersonName('Гость Veltrix', 'uz'), 'Veltrix mehmoni');
+  assert.equal(translatePersonName('Гость Veltrix', 'kk'), 'Veltrix қонағы');
+  assert.equal(translatePersonName('Гость Veltrix', 'tr'), 'Veltrix Misafiri');
+
   assert.equal(translatePersonName('Азизбек Каримов', 'en'), 'Azizbek Karimov');
   assert.equal(translatePersonName('Азизбек Каримов', 'kk'), 'Әзізбек Кәрімов');
   // Transliteration fallback for arbitrary Cyrillic driver name in Latin UI languages
@@ -860,7 +920,7 @@ test('Vehicle fuel compatibility profiles bind car models and flag hybrids/EVs w
   assert.equal(customGbo.supportsGas, true);
 });
 
-test('Pump bay display confirmation codes are deterministic 4-digit codes per station and bay', () => {
+test('Pump bay display confirmation codes, petrol AI-92/AI-95 codes, and QR string parser work accurately', () => {
   const code1 = computeBayDisplayCode('st-tashkent-chilonzor', 1);
   const code1Repeat = computeBayDisplayCode('st-tashkent-chilonzor', 1);
   const code2 = computeBayDisplayCode('st-tashkent-chilonzor', 2);
@@ -870,6 +930,59 @@ test('Pump bay display confirmation codes are deterministic 4-digit codes per st
   assert.equal(code1, code1Repeat);
   assert.notEqual(code1, code2);
   assert.notEqual(code1, otherStation);
+
+  // Petrol bays (AI-92 / AI-95) get deterministic 92xx / 95xx 4-digit codes
+  const ai92Code = computeBayDisplayCode('st-tashkent-chilonzor', 4, 'ai92');
+  const ai95Code = computeBayDisplayCode('st-tashkent-chilonzor', 4, 'ai95');
+  const ai95OtherStation = computeBayDisplayCode('st-samarkand-m39', 3, 'ai95');
+  assert.match(ai92Code, /^92\d{2}$/);
+  assert.match(ai95Code, /^95\d{2}$/);
+  assert.match(ai95OtherStation, /^95\d{2}$/);
+  assert.notEqual(ai92Code, ai95Code);
+
+  // QR formatting & parsing
+  const qrPayload = formatBayQrPayload(4, ai95Code);
+  assert.equal(qrPayload, `VELTRIX:COL-4:${ai95Code}`);
+
+  const parsedQrMatch = parseBayConfirmationInput(qrPayload, 4);
+  assert.equal(parsedQrMatch.source, 'qr');
+  assert.equal(parsedQrMatch.qrBayNumber, 4);
+  assert.equal(parsedQrMatch.extractedCode, ai95Code);
+  assert.equal(parsedQrMatch.matchesBay, true);
+
+  const parsedLowerQr = parseBayConfirmationInput(' dezagamiz:col-2:9502 ', 2);
+  assert.equal(parsedLowerQr.source, 'qr');
+  assert.equal(parsedLowerQr.extractedCode, '9502');
+  assert.equal(parsedLowerQr.matchesBay, true);
+
+  const parsedWrongBayQr = parseBayConfirmationInput('DEZAGAMIZ:COL-2:9502', 4);
+  assert.equal(parsedWrongBayQr.source, 'qr');
+  assert.equal(parsedWrongBayQr.qrBayNumber, 2);
+  assert.equal(parsedWrongBayQr.extractedCode, '9502');
+  assert.equal(parsedWrongBayQr.matchesBay, false);
+
+  const parsedDigits = parseBayConfirmationInput(` ${ai92Code} `, 4);
+  assert.equal(parsedDigits.source, 'digits');
+  assert.equal(parsedDigits.extractedCode, ai92Code);
+  assert.equal(parsedDigits.matchesBay, true);
+
+  const parsedPrefix = parseBayConfirmationInput('VELTRIX:COL-4:', 4);
+  assert.equal(parsedPrefix.source, 'partial');
+
+  const parsedInvalid = parseBayConfirmationInput('dogs', 4);
+  assert.equal(parsedInvalid.source, 'invalid');
+  assert.equal(parsedInvalid.matchesBay, false);
+
+  const parsedGazPayQr = parseBayConfirmationInput('GAZPAY:COL-4:9502', 4);
+  assert.equal(parsedGazPayQr.source, 'qr');
+  assert.equal(parsedGazPayQr.qrBayNumber, 4);
+  assert.equal(parsedGazPayQr.extractedCode, '9502');
+  assert.equal(parsedGazPayQr.matchesBay, true);
+
+  assert.equal(displayCardNetwork('dezagamiz'), 'Veltrix');
+  assert.equal(displayCardNetwork('GazPay'), 'Veltrix');
+  assert.equal(displayCardNetwork('Veltrix'), 'Veltrix');
+  assert.equal(displayCardNetwork('Uzcard'), 'Uzcard');
 });
 
 import {
@@ -903,6 +1016,454 @@ test('Best Nearby station ranking respects operational status, disabled fuels, q
   assert.equal(ranked[ranked.length - 1].operationalStatus, 'maintenance');
   assert.equal(ranked[ranked.length - 1].freeBaysForFuel, 0);
 });
+
+import {
+  buildUnifiedOperations,
+  calculateFuelOrderQuote,
+  calculateFullTankAmount,
+  canDeleteLinkedCard,
+  compareBestVsBusyNearest,
+  computeSoliqFiscalId,
+  filterPersonalCardTransactions,
+  filterStationsByQuery,
+  filterUnifiedOperations,
+  generateDeterministicQrMatrix,
+  getStationMinPrice,
+  loadFavoriteStationIds,
+  rankStationsWithMode,
+  toggleFavoriteStationId,
+} from './dezagamiz';
+
+test('Dual fuel calculator, full-tank volume math, and live Standard/Prime cashback quotes work accurately', () => {
+  // Full tank methane: 45 m3 * 5750 = 258,750 -> 259,000 UZS
+  const fullMetan = calculateFullTankAmount('metan', 5750);
+  assert.equal(fullMetan.amountUzs, 259000);
+  assert.equal(fullMetan.volume, 45.04);
+  // Full tank AI-92: 45 L * 12500 = 562,500 -> 563,000 UZS
+  const fullAi92 = calculateFullTankAmount('ai92', 12500);
+  assert.equal(fullAi92.amountUzs, 563000);
+  assert.equal(fullAi92.volume, 45.04);
+
+  const amountMode = calculateFuelOrderQuote({
+    mode: 'amount',
+    amountUzs: 100000,
+    volumeUnits: 10,
+    pricePerUnit: 5750,
+    cashbackTier: 'prime',
+  });
+  assert.equal(amountMode.amountUzs, 100000);
+  assert.equal(amountMode.volume, 17.39);
+  assert.equal(amountMode.cashbackUzsStandard, 3000);
+  assert.equal(amountMode.cashbackUzsPrime, 5000);
+  assert.equal(amountMode.activeCashbackUzs, 5000);
+
+  const volumeMode = calculateFuelOrderQuote({
+    mode: 'volume',
+    amountUzs: 100000,
+    volumeUnits: 20,
+    pricePerUnit: 5750,
+    cashbackTier: 'standard',
+  });
+  assert.equal(volumeMode.volume, 20);
+  assert.equal(volumeMode.amountUzs, 115000);
+  assert.equal(volumeMode.cashbackUzsStandard, 3450);
+  assert.equal(volumeMode.cashbackUzsPrime, 5750);
+  assert.equal(volumeMode.activeCashbackUzs, 3450);
+});
+
+test('Best vs Busy station comparison computes saved minutes and UZS savings', () => {
+  const sample = UZBEKISTAN_STATIONS.slice(0, 3).map((st, idx) => ({
+    ...st,
+    operationalStatus: idx === 0 ? ('open' as const) : ('busy' as const),
+    queueLevel: idx === 0 ? ('low' as const) : ('high' as const),
+    estimatedWaitMinutes: idx === 0 ? 1 : 20,
+    prices:
+      idx === 0
+        ? { ...st.prices, metan: 5700 }
+        : { ...st.prices, metan: 6000 },
+  }));
+
+  const ranked = rankStationsWithMode(
+    { lat: 41.2995, lng: 69.2401 },
+    sample,
+    'metan',
+    'best_nearby',
+    'Chevrolet Cobalt',
+  );
+  const comparison = compareBestVsBusyNearest({
+    stations: ranked,
+    fuelCode: 'metan',
+    fillUnits: 30,
+  });
+
+  assert.ok(comparison);
+  assert.equal(comparison.bestStation.id, sample[0].id);
+  assert.ok(comparison.savedMinutes > 0);
+  assert.equal(comparison.savedUzs, 9000);
+});
+
+test('Soliq fiscal ID and deterministic 25x25 QR matrix match finder geometry across calls', () => {
+  const f1 = computeSoliqFiscalId('DZ-1048', 'st-tashkent-chilonzor');
+  const f2 = computeSoliqFiscalId('DZ-1048', 'st-tashkent-chilonzor');
+  const f3 = computeSoliqFiscalId('DZ-9999', 'st-tashkent-chilonzor');
+  assert.match(f1, /^FM-\d{10}$/);
+  assert.equal(f1, f2);
+  assert.notEqual(f1, f3);
+
+  const m1 = generateDeterministicQrMatrix('https://dezagamiz.uz/check/DZ-1048', 25);
+  const m2 = generateDeterministicQrMatrix('https://dezagamiz.uz/check/DZ-1048', 25);
+  assert.equal(m1.length, 25);
+  assert.equal(m1[0].length, 25);
+  assert.deepEqual(m1, m2);
+  // Top-left, top-right, bottom-left finder corners are dark modules
+  assert.equal(m1[0][0], true);
+  assert.equal(m1[3][3], true);
+  assert.equal(m1[0][24], true);
+  assert.equal(m1[24][0], true);
+});
+
+test('Drive ETA estimation, localStorage recent orders persistence, merge, and 1-click repeat draft work accurately', () => {
+  assert.equal(estimateDriveTimeMinutes(0), 1);
+  assert.equal(estimateDriveTimeMinutes(3.4), 6);
+  assert.equal(estimateDriveTimeMinutes(17), 30);
+
+  const memoryMap = new Map<string, string>();
+  const memoryStorage: StorageLike = {
+    getItem: (k) => memoryMap.get(k) ?? null,
+    setItem: (k, v) => {
+      memoryMap.set(k, v);
+    },
+  };
+
+  assert.deepEqual(loadRecentOrdersFromStorage(memoryStorage), []);
+
+  const orderA: FuelOrder = {
+    id: 'ord-a',
+    userId: 'usr-1',
+    stationId: 'st-tashkent-chilonzor',
+    stationName: 'dezagamiz · Чиланзар',
+    stationAddress: 'ул. Бунёдкор, 44',
+    city: 'Ташкент',
+    bayNumber: 2,
+    fuelCode: 'metan',
+    fuelLabel: 'Метан (CNG)',
+    amountUzs: 115000,
+    targetVolume: 20,
+    dispensedVolume: 20,
+    unit: 'м³',
+    pricePerUnit: 5750,
+    stage: 'completed',
+    etaSeconds: 0,
+    attendant: {
+      id: 'att-1',
+      name: 'Бахтиёр Рустамов',
+      experienceYears: 5,
+      rating: 4.9,
+      shiftBadge: 'Дневная смена',
+    },
+    carModel: 'Chevrolet Cobalt',
+    plateNumber: '01 A 777 AA',
+    cardId: 'card-1',
+    cardMasked: '8600 •••• •••• 5676',
+    cardNetwork: 'Uzcard',
+    receiptCode: 'DZ-1001',
+    createdAt: '2026-11-20T10:00:00Z',
+    updatedAt: '2026-11-20T10:05:00Z',
+    completedAt: '2026-11-20T10:05:00Z',
+  };
+  const orderB: FuelOrder = {
+    ...orderA,
+    id: 'ord-b',
+    stationId: 'st-tashkent-yunusobod',
+    stationName: 'dezagamiz · Юнусабад',
+    bayNumber: 4,
+    fuelCode: 'ai95',
+    fuelLabel: 'Бензин АИ-95',
+    amountUzs: 200000,
+    targetVolume: 11.4,
+    dispensedVolume: 11.4,
+    unit: 'л',
+    pricePerUnit: 17500,
+    receiptCode: 'DZ-1002',
+    createdAt: '2026-11-21T12:00:00Z',
+    completedAt: '2026-11-21T12:04:00Z',
+  };
+
+  saveRecentOrdersToStorage([orderA, orderB, orderA], memoryStorage);
+  assert.ok(memoryMap.has(RECENT_ORDERS_STORAGE_KEY));
+
+  const reloaded = loadRecentOrdersFromStorage(memoryStorage);
+  assert.equal(reloaded.length, 2);
+  assert.equal(reloaded[0].id, 'ord-b');
+  assert.equal(reloaded[1].id, 'ord-a');
+
+  const updatedOrderB: FuelOrder = { ...orderB, amountUzs: 250000 };
+  const merged = mergeOrdersWithLocalHistory([updatedOrderB], reloaded);
+  assert.equal(merged.length, 2);
+  assert.equal(merged.find((o) => o.id === 'ord-b')?.amountUzs, 250000);
+
+  const draft = buildRepeatOrderDraft(orderB, 123456);
+  assert.deepEqual(draft, {
+    stationId: 'st-tashkent-yunusobod',
+    stationName: 'dezagamiz · Юнусабад',
+    bayNumber: 4,
+    fuelCode: 'ai95',
+    amountUzs: 200000,
+    nonce: 123456,
+  });
+});
+
+test('SMS verification code generation and verification reject empty/wrong codes and match exact 4-digit codes', () => {
+  const code = generateSmsVerificationCode();
+  assert.match(code, /^\d{4}$/);
+  assert.equal(verifySmsCode(code, code), true);
+  assert.equal(verifySmsCode(code, ` ${code} `), true);
+  assert.equal(verifySmsCode(code, '0000'), false);
+  assert.equal(verifySmsCode(null, code), false);
+  assert.equal(verifySmsCode(code, ''), false);
+});
+
+test('Server SMS OTP hashes codes, enforces expiry and attempt limits, consumes OTP once, and masks phone logs', () => {
+  const phoneDigits = '998901234567';
+  const now = 1_700_000_000_000;
+  const code = generateServerSmsOtpCode();
+  assert.match(code, /^\d{4}$/);
+
+  const record = createSmsOtpRecord(phoneDigits, code, now, 'test-secret');
+  assert.notEqual(record.codeHash, code);
+  assert.equal(record.codeHash, hashSmsOtpCode(phoneDigits, code, 'test-secret'));
+  assert.equal(maskPhoneForServerLog('+998 90 123 45 67'), '+99890*****67');
+
+  // Wrong code increments attempts and rejects
+  let current = record;
+  const wrongCode = code === '9999' ? '1111' : '9999';
+  const mismatch = verifySmsOtpRecord(current, phoneDigits, wrongCode, now + 5000, 'test-secret');
+  assert.equal(mismatch.ok, false);
+  assert.equal(mismatch.errorCode, 'OTP_INVALID');
+  assert.equal(mismatch.updatedRecord?.attempts, 1);
+
+  // Correct code succeeds and consumes codeHash one-time
+  const success = verifySmsOtpRecord(
+    mismatch.updatedRecord,
+    phoneDigits,
+    code,
+    now + 10_000,
+    'test-secret',
+  );
+  assert.equal(success.ok, true);
+  assert.equal(success.updatedRecord?.codeHash, '');
+  assert.equal(success.updatedRecord?.verifiedAt, now + 10_000);
+
+  // Replay of same OTP after verification is rejected
+  const replay = verifySmsOtpRecord(
+    success.updatedRecord,
+    phoneDigits,
+    code,
+    now + 12_000,
+    'test-secret',
+  );
+  assert.equal(replay.ok, false);
+  assert.equal(replay.errorCode, 'OTP_NOT_FOUND');
+
+  // Expired OTP rejected
+  const expired = verifySmsOtpRecord(
+    record,
+    phoneDigits,
+    code,
+    now + SMS_OTP_TTL_MS + 1,
+    'test-secret',
+  );
+  assert.equal(expired.ok, false);
+  assert.equal(expired.errorCode, 'OTP_EXPIRED');
+
+  // Too many attempts locked
+  let locked = record;
+  for (let i = 0; i < SMS_OTP_MAX_ATTEMPTS; i++) {
+    const res = verifySmsOtpRecord(locked, phoneDigits, wrongCode, now + 1000 + i, 'test-secret');
+    locked = res.updatedRecord!;
+  }
+  const blocked = verifySmsOtpRecord(locked, phoneDigits, code, now + 2000, 'test-secret');
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.errorCode, 'OTP_TOO_MANY_ATTEMPTS');
+});
+
+test('All 5 languages share identical translation keys and expose no demo OTP hint', () => {
+  const baseKeys = Object.keys(TRANSLATIONS.ru).sort();
+  for (const lang of SUPPORTED_LANGUAGES) {
+    const bundle = TRANSLATIONS[lang.code];
+    assert.deepEqual(Object.keys(bundle).sort(), baseKeys, `Key mismatch in ${lang.code}`);
+    assert.equal(
+      /Тестовый|Demo code|Test kod|Тест коды/i.test(bundle.smsSentHintPrefix),
+      false,
+      `smsSentHintPrefix in ${lang.code} must not expose demo code wording`,
+    );
+    assert.ok(bundle.heroSafetyMetanBadge.length > 10);
+    assert.ok(bundle.heroSafetyCabinBadge.length > 10);
+    assert.ok(bundle.metanProfileSafetyWarning.length > 10);
+    assert.ok(bundle.metanExitCheckboxLabel.length > 5);
+    assert.ok(bundle.trackerMetanPaidStatus.length > 10);
+  }
+});
+
+test('Station search, favorites persistence, cheapest/favorites sort, last-card guard, and unified operations filter work accurately', () => {
+  const memoryMap = new Map<string, string>();
+  const storage: StorageLike = {
+    getItem: (k) => memoryMap.get(k) ?? null,
+    setItem: (k, v) => {
+      memoryMap.set(k, v);
+    },
+  };
+
+  // Favorites toggle & persistence
+  assert.deepEqual(loadFavoriteStationIds(storage), []);
+  const fav1 = toggleFavoriteStationId([], 'st-samarkand-registan', storage);
+  assert.deepEqual(fav1, ['st-samarkand-registan']);
+  assert.deepEqual(loadFavoriteStationIds(storage), ['st-samarkand-registan']);
+  const fav2 = toggleFavoriteStationId(fav1, 'st-samarkand-registan', storage);
+  assert.deepEqual(fav2, []);
+
+  // Search by station name / city / address
+  const foundSamarkand = filterStationsByQuery(UZBEKISTAN_STATIONS, 'Самарканд');
+  assert.ok(foundSamarkand.length >= 1);
+  assert.ok(foundSamarkand.every((s) => s.city === 'Самарканд'));
+  assert.equal(filterStationsByQuery(UZBEKISTAN_STATIONS, '   ').length, UZBEKISTAN_STATIONS.length);
+
+  // Cheapest & favorites sorting
+  const cheapestRanked = rankStationsWithMode(
+    { lat: 41.2995, lng: 69.2401 },
+    UZBEKISTAN_STATIONS,
+    'metan',
+    'cheapest',
+    'Chevrolet Cobalt',
+  );
+  const firstPrice = getStationMinPrice(cheapestRanked[0], 'metan');
+  const secondPrice = getStationMinPrice(cheapestRanked[1], 'metan');
+  assert.ok(firstPrice <= secondPrice);
+
+  const favRanked = rankStationsWithMode(
+    { lat: 41.2995, lng: 69.2401 },
+    UZBEKISTAN_STATIONS,
+    'metan',
+    'favorites',
+    'Chevrolet Cobalt',
+    ['st-bukhara-center'],
+  );
+  assert.equal(favRanked[0].id, 'st-bukhara-center');
+
+  // Linked card guard: cannot delete if <= 1 card
+  const oneCard = [
+    {
+      id: 'c1',
+      network: 'Uzcard' as const,
+      maskedNumber: '8600 •••• •••• 5676',
+      last4: '5676',
+      expiry: '08/29',
+      holderName: 'DRIVER',
+      isDefault: true,
+      addedAt: '2026-11-20T10:00:00Z',
+    },
+  ];
+  assert.equal(canDeleteLinkedCard(oneCard), false);
+  assert.equal(canDeleteLinkedCard([...oneCard, { ...oneCard[0], id: 'c2', isDefault: false }]), true);
+
+  // Unified operations builder & filtering
+  const sampleOrder: FuelOrder = {
+    id: 'ord-1',
+    receiptCode: 'DZ-4041',
+    userId: 'u1',
+    stationId: 'st-tashkent-chilonzor',
+    stationName: 'dezagamiz · Чиланзар',
+    stationAddress: 'ул. Бунёдкор, 44',
+    city: 'Ташкент',
+    bayNumber: 1,
+    fuelCode: 'metan',
+    fuelLabel: 'Метан (CNG)',
+    unit: 'м³',
+    pricePerUnit: 5750,
+    amountUzs: 100000,
+    targetVolume: 17.39,
+    dispensedVolume: 17.39,
+    cardId: 'dzc-1',
+    cardMasked: '7788 •••• •••• 1122',
+    cardNetwork: 'dezagamiz',
+    cashbackUzs: 5000,
+    carModel: 'Chevrolet Cobalt',
+    plateNumber: '01 A 777 AA',
+    attendant: {
+      id: 'att-1',
+      name: 'Бахтиёр Рустамов',
+      experienceYears: 5,
+      rating: 4.9,
+      shiftBadge: 'Дневная смена',
+    },
+    stage: 'completed',
+    etaSeconds: 0,
+    createdAt: '2026-11-22T10:00:00Z',
+    updatedAt: '2026-11-22T10:05:00Z',
+  };
+  const personalCard = {
+    id: 'dzc-1',
+    cardNumber: '7788000000001122',
+    maskedNumber: '7788 •••• •••• 1122',
+    last4: '1122',
+    holderName: 'DRIVER',
+    expiry: '11/30',
+    tier: 'prime' as const,
+    style: 'cobalt' as const,
+    balanceUzs: 250000,
+    bonusUzs: 5000,
+    cashbackRate: 0.05,
+    isFrozen: false,
+    carModel: 'Chevrolet Cobalt',
+    plateNumber: '01 A 777 AA',
+    issuedAt: '2026-11-20T09:00:00Z',
+    transactions: [
+      {
+        id: 'tx-cb',
+        type: 'cashback' as const,
+        amountUzs: 5000,
+        balanceAfterUzs: 250000,
+        description: 'Кэшбэк 5% (DZ-4041)',
+        stationName: 'dezagamiz · Чиланзар',
+        receiptCode: 'DZ-4041',
+        createdAt: '2026-11-22T10:00:01Z',
+      },
+      {
+        id: 'tx-pay',
+        type: 'payment' as const,
+        amountUzs: -100000,
+        balanceAfterUzs: 250000,
+        description: 'Метан · №1',
+        stationName: 'dezagamiz · Чиланзар',
+        receiptCode: 'DZ-4041',
+        createdAt: '2026-11-22T10:00:00Z',
+      },
+      {
+        id: 'tx-topup',
+        type: 'topup' as const,
+        amountUzs: 350000,
+        balanceAfterUzs: 350000,
+        description: 'Пополнение баланса карты dezagamiz',
+        createdAt: '2026-11-22T09:00:00Z',
+      },
+    ],
+  };
+
+  const unified = buildUnifiedOperations([sampleOrder], personalCard);
+  // Deduplicates matching payment tx against order while preserving balanceAfterUzs, plus cashback and topup
+  assert.equal(unified.length, 3);
+  const refuelRow = unified.find((i) => i.kind === 'refuel');
+  assert.equal(refuelRow?.balanceAfterUzs, 250000);
+  assert.equal(filterUnifiedOperations(unified, 'topups', '').length, 1);
+  assert.equal(filterUnifiedOperations(unified, 'cashback', '').length, 1);
+  assert.equal(filterUnifiedOperations(unified, 'all', 'DZ-4041').length, 2);
+  assert.equal(filterPersonalCardTransactions(personalCard.transactions, 'topups', '').length, 1);
+});
+
+
+
+
+
 
 
 

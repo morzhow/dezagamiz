@@ -165,7 +165,7 @@ const CONTENT_BY_LANG: Record<AppLanguage, ShowcaseLocalizedContent> = {
           'Семьи не видят прозрачную историю чеков и точный литраж/кубы в одном месте.',
         ],
         speakerNote:
-          'Скажи залу: «Представьте январское утро в Ташкенте — минус 8, вы с семьёй в машине, а чтобы оплатить газ, нужно выходить к кассе. dezagamiz решает это за 3 нажатия из салона».',
+          'Скажи залу: «Представьте январское утро в Ташкенте — минус 8, вы с семьёй в машине, а чтобы оплатить газ, нужно выходить к кассе. Veltrix решает это за 3 нажатия из салона».',
         keyMetricValue: '4 мин',
         keyMetricLabel: 'экономии времени на каждой заправке',
         proofView: 'stations',
@@ -174,13 +174,13 @@ const CONTENT_BY_LANG: Record<AppLanguage, ShowcaseLocalizedContent> = {
       {
         id: 'solution',
         indexLabel: '02',
-        title: 'Как работает dezagamiz в 3 шага',
+        title: 'Как работает Veltrix в 3 шага',
         summary:
-          'Водитель выбирает ближайшую АГНКС по GPS, бронирует свободную колонку и оплачивает картой Uzcard, Humo или фирменной картой dezagamiz — заправщик сам подходит к машине.',
+          'Водитель выбирает ближайшую АГНКС по GPS, бронирует свободную колонку и оплачивает картой Uzcard, Humo или фирменной картой Veltrix — заправщик сам подходит к машине.',
         bulletPoints: [
           'Живые слоты колонок: занятые подсвечены отдельно, выбрать можно только свободную.',
           'Оплата из салона + мгновенный чек и живой 4-этапный трекер с таймером до секунд.',
-          'Персональная карта dezagamiz (кэшбэк 3%–5%) + мульти-гараж для семейных авто.',
+          'Персональная карта Veltrix (кэшбэк 3%–5%) + мульти-гараж для семейных авто.',
         ],
         speakerNote:
           'Покажи прямо на экране: нажми «Показать оплату», выбери колонку №2 и покажи живой прогресс заправки со звуковым сигналом.',
@@ -230,7 +230,7 @@ const CONTENT_BY_LANG: Record<AppLanguage, ShowcaseLocalizedContent> = {
         indexLabel: '05',
         title: 'Безопасность ПБ АГНКС, авто-подбор и защита колонки',
         summary:
-          'dezagamiz учитывает закон РУз по технике безопасности: при метане требует выйти и открыть капот, при бензине/пропане оставляет режим «Не выходя», подбирает топливо по модели авто и защищает от оплаты чужой колонки 4-значным кодом/QR.',
+          'Veltrix учитывает закон РУз по технике безопасности: при метане требует выйти и открыть капот, при бензине/пропане оставляет режим «Не выходя», подбирает топливо по модели авто и защищает от оплаты чужой колонки 4-значным кодом/QR.',
         bulletPoints: [
           'Подбор по авто: BYD Song Plus (АИ-92/95), Cobalt/Lacetti (Метан/Пропан/АИ-92), предупреждение для электрокаров.',
           'Защита от ошибки колонки: сверка 4-значного кода с дисплея или QR-сканирование прямо у бокса.',
@@ -250,7 +250,7 @@ const CONTENT_BY_LANG: Record<AppLanguage, ShowcaseLocalizedContent> = {
         category: 'parents',
         question: 'Зачем приложение, если на газовых заправках и так стоят живые заправщики?',
         shortAnswer:
-          'Заправщик подключает шланг, а деньги и очередь на кассе всё равно отнимают время водителя. С dezagamiz водитель не выходит под дождь или мороз, заранее видит свободную колонку на карте и заправщик получает готовый оплаченный чек с номером машины.',
+          'Заправщик подключает шланг, а деньги и очередь на кассе всё равно отнимают время водителя. С Veltrix водитель не выходит под дождь или мороз, заранее видит свободную колонку на карте и заправщик получает готовый оплаченный чек с номером машины.',
         speakerTip: 'Улыбнись и приведи пример с зимним утром или машиной с детьми на заднем сиденье.',
         proofView: 'fuel',
         proofLabel: 'Открыть живой трекер заправки',
@@ -260,7 +260,7 @@ const CONTENT_BY_LANG: Record<AppLanguage, ShowcaseLocalizedContent> = {
         category: 'parents',
         question: 'А это безопасно? Вдруг спишут лишние деньги или украдут данные карты?',
         shortAnswer:
-          'Приложение проверяет карты по банковскому стандарту Луна и префиксам Uzcard/Humo, маскирует номер до 4 последних цифр, не хранит CVC в открытом виде, а карту dezagamiz можно заморозить в 1 клик при подозрении.',
+          'Приложение проверяет карты по банковскому стандарту Луна и префиксам Uzcard/Humo, маскирует номер до 4 последних цифр, не хранит CVC в открытом виде, а карту Veltrix можно заморозить в 1 клик при подозрении.',
         speakerTip: 'Покажи кнопку «Заморозить карту» в разделе карт — родители сразу успокоятся.',
         proofView: 'profile',
         proofLabel: 'Показать заморозку карты',
@@ -280,7 +280,7 @@ const CONTENT_BY_LANG: Record<AppLanguage, ShowcaseLocalizedContent> = {
         category: 'jury',
         question: 'Что будет, если на трассе за городом пропал GPS или браузер заблокировал геолокацию?',
         shortAnswer:
-          'В dezagamiz предусмотрен умный резервный режим: если GPS недоступен, водитель одним нажатием выбирает город (Ташкент, Самарканд, Бухара, Фергана) или район, либо перетаскивает жёлтого человечка прямо по карте. Расчёты расстояния по формуле Хаверсинуса работают мгновенно.',
+          'В Veltrix предусмотрен умный резервный режим: если GPS недоступен, водитель одним нажатием выбирает город (Ташкент, Самарканд, Бухара, Фергана) или район, либо перетаскивает жёлтого человечка прямо по карте. Расчёты расстояния по формуле Хаверсинуса работают мгновенно.',
         speakerTip: 'Упомяни «формулу Хаверсинуса на сфере» — техническое жюри это обожает.',
         proofView: 'stations',
         proofLabel: 'Показать выбор города и 360°',
@@ -311,7 +311,7 @@ const CONTENT_BY_LANG: Record<AppLanguage, ShowcaseLocalizedContent> = {
         question: 'Чем приложение лучше обычных карт (Яндекс или Google Карт)?',
         shortAnswer:
           'Обычные карты лишь показывают точку на дороге, но не знают: сколько колонок свободно на АГНКС №2, есть ли там метан 200 бар или пропан, какой заправщик на смене и не дают оплатить прямо из салона с кэшбэком.',
-        speakerTip: 'Короткий ударный тезис: «Карты ведут до шлагбаума, а dezagamiz заправляет машину до полного бака».',
+        speakerTip: 'Короткий ударный тезис: «Карты ведут до шлагбаума, а Veltrix заправляет машину до полного бака».',
         proofView: 'fuel',
         proofLabel: 'Показать слоты колонок',
       },
@@ -350,7 +350,7 @@ const CONTENT_BY_LANG: Record<AppLanguage, ShowcaseLocalizedContent> = {
       },
       {
         id: 'chk-4',
-        title: 'Показать заморозку карты dezagamiz и электронные чеки',
+        title: 'Показать заморозку карты Veltrix и электронные чеки',
         desc: 'Закрывает вопрос родителей о безопасности семейных денег и контроле расходов.',
         targetView: 'profile',
         actionLabel: 'К картам и гаражу',
@@ -412,7 +412,7 @@ const CONTENT_BY_LANG: Record<AppLanguage, ShowcaseLocalizedContent> = {
           'Oilalar uchun cheklar va gaz sarfi tarixi bir joyda saqlanmaydi.',
         ],
         speakerNote:
-          "Tinglovchilarga ayting: «Tasavvur qiling, qishda -8 daraja sovuqda oilangiz bilan mashinadasiz. dezagamiz bilan kassaga tushmasdan 3 bosishda toʻlov qilasiz».",
+          "Tinglovchilarga ayting: «Tasavvur qiling, qishda -8 daraja sovuqda oilangiz bilan mashinadasiz. Veltrix bilan kassaga tushmasdan 3 bosishda toʻlov qilasiz».",
         keyMetricValue: '4 daq',
         keyMetricLabel: 'har bir zapravkada tejaladigan vaqt',
         proofView: 'stations',
@@ -421,13 +421,13 @@ const CONTENT_BY_LANG: Record<AppLanguage, ShowcaseLocalizedContent> = {
       {
         id: 'solution',
         indexLabel: '02',
-        title: 'dezagamiz 3 qadamda qanday ishlaydi',
+        title: 'Veltrix 3 qadamda qanday ishlaydi',
         summary:
-          "Haydovchi GPS orqali yaqin AGTKShni tanlaydi, bo'sh kolonkani band qiladi va Uzcard, Humo yoki dezagamiz kartasi bilan to'laydi — operator o'zi keladi.",
+          "Haydovchi GPS orqali yaqin AGTKShni tanlaydi, bo'sh kolonkani band qiladi va Uzcard, Humo yoki Veltrix kartasi bilan to'laydi — operator o'zi keladi.",
         bulletPoints: [
           "Jonli kolonkalar: faqat bo'sh kolonkani tanlash mumkin.",
           "Salondan to'lov + tezkor elektron chek va soniyali 4 bosqichli kuzatuv.",
-          'Shaxsiy dezagamiz kartasi (3%–5% keshbek) va bir nechta mashina uchun garaj.',
+          'Shaxsiy Veltrix kartasi (3%–5% keshbek) va bir nechta mashina uchun garaj.',
         ],
         speakerNote:
           "Sahnada jonli ko'rsating: to'lov ekraniga o'ting, bo'sh kolonkani tanlang va taymerli jarayonni namoyish eting.",
@@ -477,7 +477,7 @@ const CONTENT_BY_LANG: Record<AppLanguage, ShowcaseLocalizedContent> = {
         indexLabel: '05',
         title: 'AGTKSh xavfsizlik qoidalari va kolonka himoyasi',
         summary:
-          "dezagamiz O'zbekiston texnika xavfsizligi qoidalarini avtomatik bajaradi: metanda kapotni ochish eslatmasi, benzin/propanda «Mashinadan chiqmasdan» rejimi, avtomobilga mos yoqilg'i va 4 xonali kod/QR tekshiruvi.",
+          "Veltrix O'zbekiston texnika xavfsizligi qoidalarini avtomatik bajaradi: metanda kapotni ochish eslatmasi, benzin/propanda «Mashinadan chiqmasdan» rejimi, avtomobilga mos yoqilg'i va 4 xonali kod/QR tekshiruvi.",
         bulletPoints: [
           "Avtomobilga bog'lash: BYD Song Plus (AI-92/95), Cobalt/Lacetti (Metan/Propan/AI-92), elektromobil ogohlantirishi.",
           "Boshqa kolonka uchun to'lovdan himoya: displeydagi 4 xonali kod yoki QR skanerlash.",
@@ -497,7 +497,7 @@ const CONTENT_BY_LANG: Record<AppLanguage, ShowcaseLocalizedContent> = {
         category: 'parents',
         question: 'Zapravkada operatorlar bor boʻlsa, bu ilova nimaga kerak?',
         shortAnswer:
-          "Operator shlangni ulaydi, lekin kassa navbati baribir haydovchining vaqtini oladi. dezagamiz bilan haydovchi sovuqda salondan chiqmaydi, bo'sh kolonkani oldindan ko'radi va operator tayyor chekni oladi.",
+          "Operator shlangni ulaydi, lekin kassa navbati baribir haydovchining vaqtini oladi. Veltrix bilan haydovchi sovuqda salondan chiqmaydi, bo'sh kolonkani oldindan ko'radi va operator tayyor chekni oladi.",
         speakerTip: "Qishki sovuqda bolalar bilan mashinada o'tirgan oila misolini keltiring.",
         proofView: 'fuel',
         proofLabel: 'Jonli kuzatuvni ochish',
@@ -558,7 +558,7 @@ const CONTENT_BY_LANG: Record<AppLanguage, ShowcaseLocalizedContent> = {
         question: 'Oddiy Google yoki Yandex xaritalardan nimasi bilan ustun?',
         shortAnswer:
           "Oddiy xarita faqat manzilni ko'rsatadi, lekin nechta kolonka bo'shligini, 200 bar metan borligini bilmaydi va mashinadan chiqmasdan keshbekli to'lov qildirib bermaydi.",
-        speakerTip: "Qisqa shior: «Xarita eshikkacha olib boradi, dezagamiz esa bakni to'ldiradi».",
+        speakerTip: "Qisqa shior: «Xarita eshikkacha olib boradi, Veltrix esa bakni to'ldiradi».",
         proofView: 'fuel',
         proofLabel: "Kolonkalarni ko'rsatish",
       },
@@ -659,7 +659,7 @@ const CONTENT_BY_LANG: Record<AppLanguage, ShowcaseLocalizedContent> = {
           'Families lack one unified receipt ledger across multiple vehicles.',
         ],
         speakerNote:
-          'Tell parents and judges: "Imagine a -8°C January morning in Tashkent with kids in the car. dezagamiz lets you pay in 3 taps without leaving your seat."',
+          'Tell parents and judges: "Imagine a -8°C January morning in Tashkent with kids in the car. Veltrix lets you pay in 3 taps without leaving your seat."',
         keyMetricValue: '4 min',
         keyMetricLabel: 'saved per station visit',
         proofView: 'stations',
@@ -668,13 +668,13 @@ const CONTENT_BY_LANG: Record<AppLanguage, ShowcaseLocalizedContent> = {
       {
         id: 'solution',
         indexLabel: '02',
-        title: 'How dezagamiz works in 3 effortless steps',
+        title: 'How Veltrix works in 3 effortless steps',
         summary:
-          'Locate the nearest CNG/fuel station via GPS, lock an open bay, and pay with Uzcard, Humo, or your dezagamiz card—an attendant comes straight to your car.',
+          'Locate the nearest CNG/fuel station via GPS, lock an open bay, and pay with Uzcard, Humo, or your Veltrix card—an attendant comes straight to your car.',
         bulletPoints: [
           'Live bay telemetry: busy pumps are blocked so you never pay for an occupied spot.',
           'In-car checkout + instant digital receipt and 4-stage live progress timer.',
-          'Personal dezagamiz Prime card (up to 5% cashback) + multi-car garage.',
+          'Personal Veltrix Prime card (up to 5% cashback) + multi-car garage.',
         ],
         speakerNote:
           'Demo live on stage: jump to Fuel, tap a green free bay, and show the live attendant tracker.',
@@ -724,7 +724,7 @@ const CONTENT_BY_LANG: Record<AppLanguage, ShowcaseLocalizedContent> = {
         indexLabel: '05',
         title: 'Safety Compliance, Car Matching & Pump Code Guard',
         summary:
-          'dezagamiz enforces Uzbekistan CNG safety law automatically: prompts drivers to step out & open the hood for methane, keeps petrol/propane in-car, matches fuel per car model, and prevents paying the wrong bay via 4-digit code/QR.',
+          'Veltrix enforces Uzbekistan CNG safety law automatically: prompts drivers to step out & open the hood for methane, keeps petrol/propane in-car, matches fuel per car model, and prevents paying the wrong bay via 4-digit code/QR.',
         bulletPoints: [
           'Car-aware fuel validation: BYD Song Plus (AI-92/95), Lacetti/Cobalt (CNG/LPG/AI-92), and EV alerts.',
           'Zero wrong-pump accidents: verify 4-digit pump display code or scan QR on the dispenser.',
@@ -744,7 +744,7 @@ const CONTENT_BY_LANG: Record<AppLanguage, ShowcaseLocalizedContent> = {
         category: 'parents',
         question: 'Why build an app when gas stations already have live attendants?',
         shortAnswer:
-          'The attendant connects the nozzle, but paying at the cashier window still wastes time in queues and bad weather. dezagamiz handles payment from the car so the attendant walks straight up with a paid receipt.',
+          'The attendant connects the nozzle, but paying at the cashier window still wastes time in queues and bad weather. Veltrix handles payment from the car so the attendant walks straight up with a paid receipt.',
         speakerTip: 'Give the relatable example of rain or children sleeping in the back seat.',
         proofView: 'fuel',
         proofLabel: 'Open live tracker',
@@ -754,7 +754,7 @@ const CONTENT_BY_LANG: Record<AppLanguage, ShowcaseLocalizedContent> = {
         category: 'parents',
         question: 'Is it safe? Could someone steal card numbers or overcharge?',
         shortAnswer:
-          'Every card undergoes strict Luhn checksum and prefix validation, numbers are masked except the last 4 digits, CVC is never exposed, and drivers can freeze their dezagamiz card in 1 click.',
+          'Every card undergoes strict Luhn checksum and prefix validation, numbers are masked except the last 4 digits, CVC is never exposed, and drivers can freeze their Veltrix card in 1 click.',
         speakerTip: 'Open Cards and click Freeze Card to prove instant safety control.',
         proofView: 'profile',
         proofLabel: 'Show card freeze toggle',
@@ -804,8 +804,8 @@ const CONTENT_BY_LANG: Record<AppLanguage, ShowcaseLocalizedContent> = {
         category: 'business',
         question: 'How is this better than Google Maps or Yandex Maps?',
         shortAnswer:
-          'General maps stop at the station entrance. dezagamiz shows which specific pump bay is free, gas pressure (200 bar CNG / 16 bar LPG), attendant on duty, and completes checkout inside the car.',
-        speakerTip: 'One-liner: "Maps take you to the gate; dezagamiz fills your tank."',
+          'General maps stop at the station entrance. Veltrix shows which specific pump bay is free, gas pressure (200 bar CNG / 16 bar LPG), attendant on duty, and completes checkout inside the car.',
+        speakerTip: 'One-liner: "Maps take you to the gate; Veltrix fills your tank."',
         proofView: 'fuel',
         proofLabel: 'Show bay selector',
       },
@@ -906,7 +906,7 @@ const CONTENT_BY_LANG: Record<AppLanguage, ShowcaseLocalizedContent> = {
           'Отбасылық көліктердің чектері мен шығыны бір жерде сақталмайды.',
         ],
         speakerNote:
-          'Залға айтыңыз: «Қыста -8 градуста балалармен көлікте отырғаныңызды елестетіңіз. dezagamiz салоннан шықпай 3 рет басу арқылы төлеуге мүмкіндік береді».',
+          'Залға айтыңыз: «Қыста -8 градуста балалармен көлікте отырғаныңызды елестетіңіз. Veltrix салоннан шықпай 3 рет басу арқылы төлеуге мүмкіндік береді».',
         keyMetricValue: '4 мин',
         keyMetricLabel: 'әр құюда үнемделетін уақыт',
         proofView: 'stations',
@@ -915,13 +915,13 @@ const CONTENT_BY_LANG: Record<AppLanguage, ShowcaseLocalizedContent> = {
       {
         id: 'solution',
         indexLabel: '02',
-        title: 'dezagamiz 3 қадамда қалай жұмыс істейді',
+        title: 'Veltrix 3 қадамда қалай жұмыс істейді',
         summary:
-          'Жүргізуші GPS арқылы жақын бекетті таңдайды, бос колонканы брондайды және Uzcard, Humo не dezagamiz картасымен төлейді — оператор өзі келеді.',
+          'Жүргізуші GPS арқылы жақын бекетті таңдайды, бос колонканы брондайды және Uzcard, Humo не Veltrix картасымен төлейді — оператор өзі келеді.',
         bulletPoints: [
           'Тікелей колонкалар: тек бос колонканы таңдауға болады.',
           'Салоннан төлем + лезде чек және секундтық 4 кезеңді трекер.',
-          'Жеке dezagamiz картасы (3%–5% кэшбэк) және мульти-гараж.',
+          'Жеке Veltrix картасы (3%–5% кэшбэк) және мульти-гараж.',
         ],
         speakerNote: 'Сахнада тікелей төлем экранын ашып, бос колонканы таңдап көрсетіңіз.',
         keyMetricValue: '3 қадам',
@@ -988,7 +988,7 @@ const CONTENT_BY_LANG: Record<AppLanguage, ShowcaseLocalizedContent> = {
         category: 'parents',
         question: 'Бекетте операторлар тұрса, қосымша не үшін керек?',
         shortAnswer:
-          'Оператор шлангты қосады, бірақ касса кезегі бәрібір уақыт алады. dezagamiz арқылы суықта сыртқа шықпай төлейсіз, ал оператор дайын чекпен көлікке өзі келеді.',
+          'Оператор шлангты қосады, бірақ касса кезегі бәрібір уақыт алады. Veltrix арқылы суықта сыртқа шықпай төлейсіз, ал оператор дайын чекпен көлікке өзі келеді.',
         speakerTip: 'Қыста көлікте балалар отырған сәтті мысал ретінде келтіріңіз.',
         proofView: 'fuel',
         proofLabel: 'Тікелей трекерді ашу',
@@ -1048,8 +1048,8 @@ const CONTENT_BY_LANG: Record<AppLanguage, ShowcaseLocalizedContent> = {
         category: 'business',
         question: 'Кәдімгі Google не Яндекс картадан артықшылығы қандай?',
         shortAnswer:
-          'Кәдімгі карта тек нүктені көрсетеді, ал dezagamiz қай колонка бос екенін, газ түрін көрсетеді және салоннан кэшбэкпен төлеуге мүмкіндік береді.',
-        speakerTip: 'Қысқа түйін: «Карта есікке дейін апарады, dezagamiz бакты толтырады».',
+          'Кәдімгі карта тек нүктені көрсетеді, ал Veltrix қай колонка бос екенін, газ түрін көрсетеді және салоннан кэшбэкпен төлеуге мүмкіндік береді.',
+        speakerTip: 'Қысқа түйін: «Карта есікке дейін апарады, Veltrix бакты толтырады».',
         proofView: 'fuel',
         proofLabel: 'Колонкаларды көрсету',
       },
@@ -1150,7 +1150,7 @@ const CONTENT_BY_LANG: Record<AppLanguage, ShowcaseLocalizedContent> = {
           'Aile araçları için tüm fiş ve harcamalar tek yerde tutulmuyor.',
         ],
         speakerNote:
-          'Dinleyicilere şöyle deyin: "Ocak ayında -8 derecede araçta çocuklarınızla olduğunuzu düşünün. dezagamiz ile inmeden 3 dokunuşla ödersiniz."',
+          'Dinleyicilere şöyle deyin: "Ocak ayında -8 derecede araçta çocuklarınızla olduğunuzu düşünün. Veltrix ile inmeden 3 dokunuşla ödersiniz."',
         keyMetricValue: '4 dk',
         keyMetricLabel: 'her yakıt alımında zaman tasarrufu',
         proofView: 'stations',
@@ -1159,13 +1159,13 @@ const CONTENT_BY_LANG: Record<AppLanguage, ShowcaseLocalizedContent> = {
       {
         id: 'solution',
         indexLabel: '02',
-        title: 'dezagamiz 3 adımda nasıl çalışır',
+        title: 'Veltrix 3 adımda nasıl çalışır',
         summary:
-          'GPS ile en yakın istasyonu seçin, boş pompayı ayırtın ve Uzcard, Humo veya dezagamiz kartıyla ödeyin — görevli doğrudan araca gelir.',
+          'GPS ile en yakın istasyonu seçin, boş pompayı ayırtın ve Uzcard, Humo veya Veltrix kartıyla ödeyin — görevli doğrudan araca gelir.',
         bulletPoints: [
           'Canlı pompa durumu: dolu pompalar engellenir, sadece boş olan seçilir.',
           'Araç içi ödeme + anında dijital fiş ve 4 aşamalı canlı sayaç.',
-          'Kişisel dezagamiz kartı (%3–%5 nakit iade) + çoklu araç garajı.',
+          'Kişisel Veltrix kartı (%3–%5 nakit iade) + çoklu araç garajı.',
         ],
         speakerNote: 'Sahnede canlı ödeme ekranını açıp boş bir pompa seçerek sayacı gösterin.',
         keyMetricValue: '3 adım',
@@ -1232,7 +1232,7 @@ const CONTENT_BY_LANG: Record<AppLanguage, ShowcaseLocalizedContent> = {
         category: 'parents',
         question: 'İstasyonlarda görevli varken uygulamaya neden gerek var?',
         shortAnswer:
-          'Görevli hortumu bağlar ama vezne kuyruğu yine vakit kaybettirir. dezagamiz ile yağmurda veya soğukta araçtan çıkmazsınız, görevli ödenmiş fişle doğrudan aracınıza gelir.',
+          'Görevli hortumu bağlar ama vezne kuyruğu yine vakit kaybettirir. Veltrix ile yağmurda veya soğukta araçtan çıkmazsınız, görevli ödenmiş fişle doğrudan aracınıza gelir.',
         speakerTip: 'Soğuk kış sabahı veya arka koltuktaki çocuklar örneğini verin.',
         proofView: 'fuel',
         proofLabel: 'Canlı takibi aç',
@@ -1292,8 +1292,8 @@ const CONTENT_BY_LANG: Record<AppLanguage, ShowcaseLocalizedContent> = {
         category: 'business',
         question: 'Google veya Yandex Haritalardan farkı nedir?',
         shortAnswer:
-          'Standart haritalar sadece konumu gösterir; dezagamiz boş pompa sayısını, 200 bar metan durumunu gösterir ve araç içinden nakit iadeli ödeme sağlar.',
-        speakerTip: 'Kısa cümle: "Haritalar kapıya götürür, dezagamiz depoyu doldurur."',
+          'Standart haritalar sadece konumu gösterir; Veltrix boş pompa sayısını, 200 bar metan durumunu gösterir ve araç içinden nakit iadeli ödeme sağlar.',
+        speakerTip: 'Kısa cümle: "Haritalar kapıya götürür, Veltrix depoyu doldurur."',
         proofView: 'fuel',
         proofLabel: 'Pompaları göster',
       },

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
+  CarFront,
   Clock,
   Crosshair,
   ExternalLink,
@@ -11,23 +13,37 @@ import {
   Minimize2,
   Navigation,
   Radio,
+  RotateCcw,
   Route as RouteIcon,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Star,
+  Timer,
+  X,
 } from 'lucide-react';
 import { PegmanIcon } from './PegmanControl';
 import { geocodeAddressQuery } from '../api/client';
 import {
   buildGoogleMapsDirectionsUrl,
+  compareBestVsBusyNearest,
   detectClosestCity,
+  estimateDriveTimeMinutes,
   filterStationsByCity,
+  filterStationsByQuery,
   findNearestStationForFuel,
   formatCoordinates,
   formatLocationAge,
   formatRouteDuration,
   formatSpeedKmh,
   getEffectiveQueueLevel,
+  getVehicleFuelProfile,
   isFuelEnabledOnStation,
+  loadFavoriteStationIds,
   rankStationsWithMode,
+  saveFavoriteStationIds,
   STATION_CITIES,
+  toggleFavoriteStationId,
 } from '../lib/dezagamiz';
 import { useI18n } from '../lib/i18n';
 import type {
@@ -76,10 +92,14 @@ interface StationsDirectoryProps {
   ) => void;
   onChooseStation: (stationId: string, preferredFuel?: FuelCode) => void;
   onQuotaExceeded: () => void;
+  stationsLoading?: boolean;
+  stationsError?: string | null;
+  onRetryStations?: () => void;
 }
 
 const CITY_FILTERS: readonly StationCityFilter[] = ['all', ...STATION_CITIES];
-const FUEL_FILTERS: (FuelCode | 'all')[] = [
+type QuickFuelTab = 'all' | 'metan' | 'propan' | 'ai92' | 'ai95';
+const QUICK_FUEL_TABS: readonly QuickFuelTab[] = [
   'all',
   'metan',
   'propan',
@@ -158,6 +178,9 @@ export function StationsDirectory({
   onStationsResolved,
   onChooseStation,
   onQuotaExceeded,
+  stationsLoading = false,
+  stationsError = null,
+  onRetryStations,
 }: StationsDirectoryProps) {
   const {
     t,
@@ -166,11 +189,19 @@ export function StationsDirectory({
     fuelUnit,
     formatMoney,
     localizeCity,
+    localizeCarModel,
     localizeStationName,
     localizeStationAddress,
     localizeAttendantName,
   } = useI18n();
   const [sortMode, setSortMode] = useState<StationSortMode>('best_nearby');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [favoriteIds, setFavoriteIds] = useState<string[]>(() =>
+    loadFavoriteStationIds(),
+  );
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
+  const [onlyNoQueue, setOnlyNoQueue] = useState(false);
+  const [onlyFreeBays, setOnlyFreeBays] = useState(false);
   const [presetBusyId, setPresetBusyId] = useState<string | null>(null);
   const [locationNotice, setLocationNotice] = useState<string | null>(null);
   const [mapExpanded, setMapExpanded] = useState(false);
@@ -197,39 +228,108 @@ export function StationsDirectory({
     return () => window.clearInterval(id);
   }, [driverLocation?.isLive, driverLocation?.updatedAt]);
 
+  function handleToggleFavorite(stationId: string) {
+    setFavoriteIds((prev) => {
+      const next = toggleFavoriteStationId(prev, stationId);
+      saveFavoriteStationIds(next);
+      return next;
+    });
+  }
+
+  const activeQuickFuelTab: QuickFuelTab = fuelFilter;
+  const vehicleProfile = useMemo(
+    () => (carModel ? getVehicleFuelProfile(carModel) : null),
+    [carModel],
+  );
+
   const cityFiltered = useMemo(
     () => filterStationsByCity(stations, selectedCity),
     [stations, selectedCity],
   );
 
-  // Rank stations by nearest proximity or "Best Nearby" (status, queue, vehicle fuel fit, distance)
+  const queryFiltered = useMemo(
+    () => filterStationsByQuery(cityFiltered, searchQuery),
+    [cityFiltered, searchQuery],
+  );
+
+  // Rank stations by proximity, Best Nearby, cheapest tariff, or favorites
   const rankedStations = useMemo(
     () =>
       rankStationsWithMode(
         driverLocation,
-        cityFiltered,
+        queryFiltered,
         fuelFilter,
         sortMode,
         carModel,
+        favoriteIds,
       ),
-    [driverLocation, cityFiltered, fuelFilter, sortMode, carModel],
+    [driverLocation, queryFiltered, fuelFilter, sortMode, carModel, favoriteIds],
   );
 
-  const recommendedNearest = useMemo(
+  const displayedStations = useMemo(() => {
+    return rankedStations.filter((st) => {
+      if (
+        activeQuickFuelTab !== 'all' &&
+        !isFuelEnabledOnStation(st, activeQuickFuelTab)
+      ) {
+        return false;
+      }
+      if (onlyFavorites && !favoriteIds.includes(st.id)) {
+        return false;
+      }
+      if (onlyNoQueue) {
+        const opStatus = st.operationalStatus || 'open';
+        if (opStatus !== 'open' || getEffectiveQueueLevel(st) !== 'low') {
+          return false;
+        }
+      }
+      if (onlyFreeBays) {
+        if (st.operationalStatus === 'maintenance' || st.freeBaysForFuel <= 0) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [
+    rankedStations,
+    activeQuickFuelTab,
+    onlyFavorites,
+    favoriteIds,
+    onlyNoQueue,
+    onlyFreeBays,
+  ]);
+
+  const savingsComparison = useMemo(
     () =>
+      compareBestVsBusyNearest({
+        stations: rankedStations,
+        fuelCode: activeQuickFuelTab,
+      }),
+    [rankedStations, activeQuickFuelTab],
+  );
+
+  const recommendedNearest = useMemo(() => {
+    if (displayedStations.length === 0) return null;
+    return (
       findNearestStationForFuel(
         driverLocation,
-        cityFiltered,
+        displayedStations,
         fuelFilter,
         sortMode,
         carModel,
-      ),
-    [driverLocation, cityFiltered, fuelFilter, sortMode, carModel],
-  );
+      ) || displayedStations[0]
+    );
+  }, [
+    driverLocation,
+    displayedStations,
+    fuelFilter,
+    sortMode,
+    carModel,
+  ]);
 
   // Sync route target to nearest/best station when filter/sort/city/mode changes, while respecting manual picks across live GPS ticks
   useEffect(() => {
-    const autoResetKey = `${fuelFilter}|${sortMode}|${selectedCity}|${locationMode}`;
+    const autoResetKey = `${activeQuickFuelTab}|${onlyNoQueue}|${onlyFreeBays}|${sortMode}|${selectedCity}|${locationMode}`;
     if (lastAutoResetKeyRef.current !== autoResetKey) {
       lastAutoResetKeyRef.current = autoResetKey;
       manualRouteTargetRef.current = false;
@@ -238,36 +338,39 @@ export function StationsDirectory({
     if (
       manualRouteTargetRef.current &&
       routeTargetStationId &&
-      rankedStations.some((s) => s.id === routeTargetStationId)
+      displayedStations.some((s) => s.id === routeTargetStationId)
     ) {
       return;
     }
 
     if (recommendedNearest) {
       setRouteTargetStationId(recommendedNearest.id);
-    } else if (rankedStations[0]) {
-      setRouteTargetStationId(rankedStations[0].id);
+    } else if (displayedStations[0]) {
+      setRouteTargetStationId(displayedStations[0].id);
     } else {
       setRouteTargetStationId(null);
     }
   }, [
     recommendedNearest?.id,
-    fuelFilter,
+    activeQuickFuelTab,
+    onlyNoQueue,
+    onlyFreeBays,
+    sortMode,
     selectedCity,
     locationMode,
     driverLocation?.lat,
     driverLocation?.lng,
-    rankedStations,
+    displayedStations,
     routeTargetStationId,
   ]);
 
   const activeTargetStation = useMemo(
     () =>
-      rankedStations.find((s) => s.id === routeTargetStationId) ||
+      displayedStations.find((s) => s.id === routeTargetStationId) ||
       recommendedNearest ||
-      rankedStations[0] ||
+      displayedStations[0] ||
       null,
-    [rankedStations, routeTargetStationId, recommendedNearest],
+    [displayedStations, routeTargetStationId, recommendedNearest],
   );
 
   function handleFocusStationRoute(stationId: string) {
@@ -361,8 +464,8 @@ export function StationsDirectory({
             }}
             className={`dz-focus inline-flex min-h-[42px] items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-all duration-200 whitespace-nowrap ${
               locationMode === 'gps' && liveGpsActive
-                ? 'dz-dark-active-glow border-[#0A7E42] dark:border-[#1E6B50] bg-[#E9F7EF] dark:bg-[#0D2B22] text-[#0A7E42] dark:text-[#34D399]'
-                : 'border-[var(--dz-primary)]/40 bg-[var(--dz-surface)] text-[var(--dz-primary)] hover:bg-[var(--dz-surface-tint)]'
+                ? 'border-[var(--dz-success)]/50 bg-[var(--dz-success-bg)] text-[var(--dz-success)]'
+                : 'border-[var(--dz-primary)]/40 bg-[var(--dz-surface)] text-[var(--dz-primary)] dark:text-[#60A5FA] hover:bg-[var(--dz-surface-tint)]'
             }`}
           >
             {locatingGps ? (
@@ -397,7 +500,7 @@ export function StationsDirectory({
                   }}
                   className={`dz-focus min-h-[36px] rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all duration-200 whitespace-nowrap ${
                     active
-                      ? 'dz-dark-active-glow bg-[var(--dz-primary)] text-white'
+                      ? 'bg-[var(--dz-primary)] text-white'
                       : 'text-[var(--dz-ink-secondary)] hover:text-[var(--dz-ink)]'
                   }`}
                 >
@@ -409,8 +512,61 @@ export function StationsDirectory({
         </div>
       </div>
 
-      {/* Fuel Filter + Driver Origin Controls */}
-      <div className="dz-section-enter rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-4 shadow-[var(--dz-shadow-sm)] sm:p-5 space-y-4">
+      {/* Fuel Filter + Search + Driver Origin Controls */}
+      <div className="dz-section-enter rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-4 shadow-[var(--dz-shadow-sm)] sm:p-5 space-y-4">
+        {/* Search bar + Car compatibility hint */}
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="relative flex-1 max-w-lg">
+            <Search
+              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--dz-ink-muted)]"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              data-testid="station-search-input"
+              aria-label={t.stationSearchPlaceholder}
+              value={searchQuery}
+              onChange={(e) => {
+                manualRouteTargetRef.current = false;
+                setSearchQuery(e.target.value);
+              }}
+              placeholder={t.stationSearchPlaceholder}
+              className="dz-focus h-10 w-full rounded-xl border border-[var(--dz-border)] bg-[var(--dz-bg)] pl-10 pr-9 text-xs font-medium text-[var(--dz-ink)] placeholder:text-[var(--dz-ink-muted)]"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                data-testid="station-search-clear"
+                aria-label={t.closeAria}
+                onClick={() => setSearchQuery('')}
+                className="dz-focus absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-lg text-[var(--dz-ink-muted)] hover:bg-[var(--dz-surface-subtle)] hover:text-[var(--dz-ink)]"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+
+          {carModel && vehicleProfile && (
+            <div
+              data-testid="stations-car-compatibility-hint"
+              className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--dz-primary)]/20 bg-[var(--dz-surface-tint)]/60 px-3 py-1.5 text-xs font-medium text-[var(--dz-ink)]"
+            >
+              <CarFront className="h-3.5 w-3.5 shrink-0 text-[var(--dz-primary)]" aria-hidden="true" />
+              <span className="text-[var(--dz-ink-secondary)]">
+                {t.compatibleCarStationsHint}:
+              </span>
+              <strong className="font-semibold">{localizeCarModel(carModel)}</strong>
+              <span className="font-mono-tabular text-[11px] font-bold text-[var(--dz-primary)]">
+                (
+                {vehicleProfile.supportedFuels.length > 0
+                  ? vehicleProfile.supportedFuels.map((c) => fuelShortLabel(c)).join(' · ')
+                  : t.carEvOnlyWarn}
+                )
+              </span>
+            </div>
+          )}
+        </div>
+
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--dz-ink-secondary)]">
@@ -418,18 +574,28 @@ export function StationsDirectory({
               <span>{t.fuelFilterLabel}:</span>
             </span>
             <div className="flex flex-wrap gap-1.5" role="group" aria-label={t.fuelFilterLabel}>
-              {FUEL_FILTERS.map((code) => {
-                const active = fuelFilter === code;
-                const label = code === 'all' ? t.allFuels : fuelShortLabel(code);
+              {QUICK_FUEL_TABS.map((tab) => {
+                const active = activeQuickFuelTab === tab;
+                const label =
+                  tab === 'all'
+                    ? t.allFuels
+                    : tab === 'metan'
+                      ? t.filterOnlyMetan
+                      : tab === 'propan'
+                        ? t.filterOnlyPropan
+                        : fuelShortLabel(tab);
                 return (
                   <button
-                    key={code}
+                    key={tab}
                     type="button"
-                    data-testid={`fuel-filter-${code}`}
-                    onClick={() => onChangeFuelFilter(code)}
+                    data-testid={`fuel-filter-${tab}`}
+                    onClick={() => {
+                      manualRouteTargetRef.current = false;
+                      onChangeFuelFilter(tab);
+                    }}
                     className={`dz-focus min-h-[38px] rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition-all duration-200 whitespace-nowrap ${
                       active
-                        ? 'dz-dark-active-glow border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white shadow-sm'
+                        ? 'border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white shadow-sm'
                         : 'border-[var(--dz-border)] bg-[var(--dz-bg)] text-[var(--dz-ink)] hover:border-[var(--dz-primary)]'
                     }`}
                   >
@@ -437,15 +603,73 @@ export function StationsDirectory({
                   </button>
                 );
               })}
+
+              <button
+                type="button"
+                data-testid="filter-no-queue-toggle"
+                aria-pressed={onlyNoQueue}
+                onClick={() => {
+                  manualRouteTargetRef.current = false;
+                  setOnlyNoQueue((prev) => !prev);
+                }}
+                className={`dz-focus min-h-[38px] rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all duration-200 whitespace-nowrap ${
+                  onlyNoQueue
+                    ? 'border-[var(--dz-success)]/50 bg-[var(--dz-success-bg)] text-[var(--dz-success)]'
+                    : 'border-[var(--dz-border)] bg-[var(--dz-bg)] text-[var(--dz-ink-secondary)] hover:border-[var(--dz-primary)] hover:text-[var(--dz-ink)]'
+                }`}
+              >
+                {t.filterNoQueueToggle}
+              </button>
+
+              <button
+                type="button"
+                data-testid="filter-free-bays-toggle"
+                aria-pressed={onlyFreeBays}
+                onClick={() => {
+                  manualRouteTargetRef.current = false;
+                  setOnlyFreeBays((prev) => !prev);
+                }}
+                className={`dz-focus min-h-[38px] rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all duration-200 whitespace-nowrap ${
+                  onlyFreeBays
+                    ? 'border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] text-[var(--dz-primary)] dark:text-[#60A5FA]'
+                    : 'border-[var(--dz-border)] bg-[var(--dz-bg)] text-[var(--dz-ink-secondary)] hover:border-[var(--dz-primary)] hover:text-[var(--dz-ink)]'
+                }`}
+              >
+                {t.filterFreeBaysToggle}
+              </button>
+
+              <button
+                type="button"
+                data-testid="stations-favorites-filter"
+                aria-pressed={onlyFavorites}
+                onClick={() => {
+                  manualRouteTargetRef.current = false;
+                  setOnlyFavorites((prev) => !prev);
+                }}
+                className={`dz-focus inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all duration-200 whitespace-nowrap ${
+                  onlyFavorites
+                    ? 'border-[var(--dz-warn)] bg-[var(--dz-warn-bg)] text-[var(--dz-warn)]'
+                    : 'border-[var(--dz-border)] bg-[var(--dz-bg)] text-[var(--dz-ink-secondary)] hover:border-[var(--dz-primary)] hover:text-[var(--dz-ink)]'
+                }`}
+              >
+                <Star
+                  className="h-3.5 w-3.5"
+                  fill={onlyFavorites ? 'currentColor' : 'none'}
+                  aria-hidden="true"
+                />
+                <span>
+                  {t.favoritesOnlyFilter} ({favoriteIds.length})
+                </span>
+              </button>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Sort Mode: Best Nearby vs Nearest */}
+            {/* Sort Mode: Best Nearby, Nearest, Cheapest, Favorites */}
             <div
               role="group"
               aria-label={t.sortBestNearbyLabel}
-              className="flex items-center gap-1 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-bg)] p-1"
+              className="flex flex-wrap items-center gap-1 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-bg)] p-1"
             >
               <button
                 type="button"
@@ -456,7 +680,7 @@ export function StationsDirectory({
                 }}
                 className={`dz-focus rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
                   sortMode === 'best_nearby'
-                    ? 'dz-dark-active-glow bg-[var(--dz-primary)] text-white'
+                    ? 'bg-[var(--dz-primary)] text-white'
                     : 'text-[var(--dz-ink-secondary)] hover:text-[var(--dz-ink)]'
                 }`}
               >
@@ -471,17 +695,47 @@ export function StationsDirectory({
                 }}
                 className={`dz-focus rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
                   sortMode === 'nearest'
-                    ? 'dz-dark-active-glow bg-[var(--dz-primary)] text-white'
+                    ? 'bg-[var(--dz-primary)] text-white'
                     : 'text-[var(--dz-ink-secondary)] hover:text-[var(--dz-ink)]'
                 }`}
               >
                 {t.sortNearestLabel}
               </button>
+              <button
+                type="button"
+                data-testid="sort-mode-cheapest"
+                onClick={() => {
+                  manualRouteTargetRef.current = false;
+                  setSortMode('cheapest');
+                }}
+                className={`dz-focus rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  sortMode === 'cheapest'
+                    ? 'bg-[var(--dz-primary)] text-white'
+                    : 'text-[var(--dz-ink-secondary)] hover:text-[var(--dz-ink)]'
+                }`}
+              >
+                {t.sortCheapestLabel}
+              </button>
+              <button
+                type="button"
+                data-testid="sort-mode-favorites"
+                onClick={() => {
+                  manualRouteTargetRef.current = false;
+                  setSortMode('favorites');
+                }}
+                className={`dz-focus rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  sortMode === 'favorites'
+                    ? 'bg-[var(--dz-primary)] text-white'
+                    : 'text-[var(--dz-ink-secondary)] hover:text-[var(--dz-ink)]'
+                }`}
+              >
+                {t.sortFavoritesLabel}
+              </button>
             </div>
 
             {geoPermission === 'granted' && (
-              <span className="inline-flex items-center gap-1 rounded-lg bg-[#E9F7EF] dark:bg-[#0D2B22] px-2.5 py-1 text-[11px] font-semibold text-[#0A7E42] dark:text-[#34D399]">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#0A7E42] dark:bg-[#34D399]" />
+              <span className="inline-flex items-center gap-1 rounded-lg bg-[var(--dz-success-bg)] px-2.5 py-1 text-[11px] font-semibold text-[var(--dz-success)]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[var(--dz-success)]" />
                 <span>{t.locationGrantedBadge}</span>
               </span>
             )}
@@ -492,8 +746,8 @@ export function StationsDirectory({
               onClick={handleToggleGps}
               className={`dz-focus inline-flex min-h-[38px] items-center gap-2 rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition-all duration-200 whitespace-nowrap ${
                 liveGpsActive
-                  ? 'dz-dark-active-glow border-[#0A7E42] dark:border-[#1E6B50] bg-[#E9F7EF] dark:bg-[#0D2B22] text-[#0A7E42] dark:text-[#34D399] hover:bg-[#D4F0E0] dark:hover:bg-[#133D2F]'
-                  : 'border-[var(--dz-primary)]/30 bg-[var(--dz-surface-tint)] text-[var(--dz-primary)] hover:bg-[#D8E7FE] dark:hover:bg-[#1E3B6B]'
+                  ? 'border-[var(--dz-success)]/50 bg-[var(--dz-success-bg)] text-[var(--dz-success)] hover:bg-[#DCFCE7] dark:hover:bg-[#14532D]/50'
+                  : 'border-[var(--dz-primary)]/30 bg-[var(--dz-surface-tint)] text-[var(--dz-primary)] dark:text-[#60A5FA] hover:bg-[var(--dz-primary)]/15'
               }`}
             >
               {liveGpsActive ? (
@@ -526,7 +780,7 @@ export function StationsDirectory({
                   onClick={() => void handleSelectPreset(preset)}
                   className={`dz-focus inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition-all duration-200 whitespace-nowrap ${
                     isCurrent
-                      ? 'dz-dark-active-glow border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] text-[var(--dz-primary)] font-semibold'
+                      ? 'border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] text-[var(--dz-primary)] dark:text-[#60A5FA] font-semibold'
                       : 'border-[var(--dz-border)] bg-[var(--dz-surface)] text-[var(--dz-ink-secondary)] hover:border-[var(--dz-primary)] hover:text-[var(--dz-ink)]'
                   }`}
                 >
@@ -552,8 +806,8 @@ export function StationsDirectory({
               >
                 {driverLocation.isLive && (
                   <>
-                    <span className="inline-flex items-center gap-1 rounded-md bg-[#E9F7EF] dark:bg-[#0D2B22] px-2 py-0.5 font-sans text-[11px] font-bold text-[#0A7E42] dark:text-[#34D399]">
-                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#0A7E42] dark:bg-[#34D399]" />
+                    <span className="inline-flex items-center gap-1 rounded-md bg-[var(--dz-success-bg)] px-2 py-0.5 font-sans text-[11px] font-bold text-[var(--dz-success)]">
+                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--dz-success)]" />
                       <span>LIVE</span>
                       {typeof driverLocation.accuracy === 'number' && (
                         <span>
@@ -591,9 +845,36 @@ export function StationsDirectory({
           })()}
         </div>
 
-        {(gpsError || locationNotice) && (
-          <div className="dz-feedback-enter rounded-xl border border-[#F5D6A7] dark:border-amber-800 bg-[#FFFBEB] dark:bg-amber-950/70 px-3.5 py-2 text-xs font-medium text-[#92400E] dark:text-amber-200">
-            {gpsError || locationNotice}
+        {(gpsError || locationNotice || geoPermission === 'denied' || geoPermission === 'unsupported') && (
+          <div
+            data-testid="geo-fallback-banner"
+            className="dz-feedback-enter space-y-2 rounded-xl border border-[#F5D6A7] dark:border-amber-800 bg-[#FFFBEB] dark:bg-amber-950/70 px-3.5 py-2.5 text-xs font-medium text-[#92400E] dark:text-amber-200"
+          >
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>
+                {gpsError ||
+                  locationNotice ||
+                  `${t.locationBlockedHint} ${t.geoFallbackCityNotice}`}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-semibold">{t.quickCitySelectLabel}</span>
+              {STATION_CITIES.map((city) => (
+                <button
+                  key={city}
+                  type="button"
+                  onClick={() => {
+                    setLocationNotice(null);
+                    onClearGpsError();
+                    onSelectCity(city);
+                  }}
+                  className="dz-focus rounded-lg border border-amber-400/70 dark:border-amber-700 bg-[var(--dz-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--dz-ink)] hover:border-[var(--dz-primary)]"
+                >
+                  {localizeCity(city)}
+                </button>
+              ))}
+            </div>
           </div>
         )}
       </div>
@@ -639,7 +920,7 @@ export function StationsDirectory({
 
           <StationsMapView
             apiKey={apiKey}
-            stations={rankedStations}
+            stations={displayedStations.length > 0 ? displayedStations : rankedStations}
             driverLocation={driverLocation}
             targetStationId={activeTargetStation?.id || null}
             selectedStationId={selectedStationId}
@@ -672,7 +953,7 @@ export function StationsDirectory({
         <aside className="dz-card-enter dz-stagger-1 lg:col-span-5">
           <div
             data-testid="nearest-route-card"
-            className="flex h-full flex-col justify-between rounded-3xl border border-[var(--dz-primary)]/25 bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-card)]"
+            className="flex h-full flex-col justify-between rounded-2xl border border-[var(--dz-primary)]/25 bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-card)]"
           >
             {activeTargetStation && (fuelFilter === 'all' || recommendedNearest) ? (
               <div className="space-y-4">
@@ -693,20 +974,44 @@ export function StationsDirectory({
                   </span>
                 </div>
 
-                <div>
-                  <h2 className="font-display text-xl font-bold text-[var(--dz-ink)]">
-                    {localizeStationName(activeTargetStation.id, activeTargetStation.name)}
-                  </h2>
-                  <p className="mt-1 flex items-start gap-1.5 text-xs text-[var(--dz-ink-secondary)]">
-                    <MapPin
-                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--dz-primary)]"
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <h2 className="font-display text-xl font-bold text-[var(--dz-ink)]">
+                      {localizeStationName(activeTargetStation.id, activeTargetStation.name)}
+                    </h2>
+                    <p className="mt-1 flex items-start gap-1.5 text-xs text-[var(--dz-ink-secondary)]">
+                      <MapPin
+                        className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--dz-primary)]"
+                        aria-hidden="true"
+                      />
+                      <span>
+                        {activeTargetStation.formattedAddress ||
+                          localizeStationAddress(activeTargetStation.id, activeTargetStation.address)}
+                      </span>
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="favorite-nearest-station-btn"
+                    aria-pressed={favoriteIds.includes(activeTargetStation.id)}
+                    aria-label={
+                      favoriteIds.includes(activeTargetStation.id)
+                        ? t.favoriteRemoveAria
+                        : t.favoriteAddAria
+                    }
+                    onClick={() => handleToggleFavorite(activeTargetStation.id)}
+                    className={`dz-focus flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-colors ${
+                      favoriteIds.includes(activeTargetStation.id)
+                        ? 'border-amber-400 bg-amber-50 dark:bg-amber-950/60 text-amber-500'
+                        : 'border-[var(--dz-border)] bg-[var(--dz-bg)] text-[var(--dz-ink-muted)] hover:border-amber-400 hover:text-amber-500'
+                    }`}
+                  >
+                    <Star
+                      className="h-4 w-4"
+                      fill={favoriteIds.includes(activeTargetStation.id) ? 'currentColor' : 'none'}
                       aria-hidden="true"
                     />
-                    <span>
-                      {activeTargetStation.formattedAddress ||
-                        localizeStationAddress(activeTargetStation.id, activeTargetStation.address)}
-                    </span>
-                  </p>
+                  </button>
                 </div>
 
                 {/* Verified Coordinates + Distance + ETA */}
@@ -752,20 +1057,87 @@ export function StationsDirectory({
                   </div>
                 </div>
 
-                {/* Highlighted price */}
-                {activeTargetStation.prices[targetFuelCode] && (
-                  <div className="flex items-center justify-between rounded-2xl bg-[var(--dz-surface-tint)] px-4 py-3 text-sm">
-                    <span className="font-semibold text-[var(--dz-ink)]">
-                      {fuelShortLabel(targetFuelCode)}
+                {/* Status, all available fuels & prices + TB safety rule */}
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                  <span
+                    className={`rounded-lg px-2 py-0.5 ${
+                      activeTargetStation.operationalStatus === 'maintenance'
+                        ? 'bg-[var(--dz-danger-bg)] text-[var(--dz-danger)]'
+                        : activeTargetStation.operationalStatus === 'busy'
+                          ? 'bg-[var(--dz-warn-bg)] text-[var(--dz-warn)]'
+                          : 'bg-[var(--dz-success-bg)] text-[var(--dz-success)]'
+                    }`}
+                  >
+                    {activeTargetStation.operationalStatus === 'maintenance'
+                      ? t.stationStatusMaint
+                      : activeTargetStation.operationalStatus === 'busy'
+                        ? t.stationStatusBusy
+                        : t.stationStatusOpen}
+                  </span>
+                  {activeTargetStation.operationalStatus !== 'maintenance' && (
+                    <span className="rounded-lg bg-[var(--dz-surface-subtle)] px-2 py-0.5 text-[var(--dz-ink-secondary)]">
+                      {(() => {
+                        const q = getEffectiveQueueLevel(activeTargetStation);
+                        return q === 'high'
+                          ? t.queueHighLabel
+                          : q === 'medium'
+                            ? t.queueMediumLabel
+                            : t.queueLowLabel;
+                      })()}
                     </span>
-                    <span className="font-mono-tabular font-bold text-[var(--dz-primary)]">
-                      {formatMoney(
-                        activeTargetStation.prices[targetFuelCode] as number,
-                      )}{' '}
-                      / {fuelUnit(targetFuelCode)}
-                    </span>
-                  </div>
-                )}
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  {(['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]).map((code) => {
+                    const price = activeTargetStation.prices[code];
+                    if (!price) return null;
+                    const enabled = isFuelEnabledOnStation(activeTargetStation, code);
+                    const highlighted = enabled && code === targetFuelCode;
+                    return (
+                      <div
+                        key={code}
+                        className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
+                          !enabled
+                            ? 'border-[var(--dz-border)] bg-[var(--dz-bg)] opacity-50 line-through'
+                            : highlighted
+                              ? 'border-[var(--dz-primary)]/40 bg-[var(--dz-surface-tint)] font-bold text-[var(--dz-primary)] dark:text-[#60A5FA]'
+                              : 'border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] text-[var(--dz-ink)]'
+                        }`}
+                      >
+                        <span className="truncate font-semibold">{fuelShortLabel(code)}</span>
+                        <span className="font-mono-tabular shrink-0 font-bold">
+                          {enabled ? `${formatMoney(price)}/${fuelUnit(code)}` : t.creatorFuelOff}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {(() => {
+                  const hasMetan =
+                    Boolean(activeTargetStation.prices.metan) &&
+                    isFuelEnabledOnStation(activeTargetStation, 'metan');
+                  return (
+                    <div
+                      data-testid="nearest-station-safety-note"
+                      className={`flex items-start gap-2 rounded-xl border px-3 py-2 text-xs font-semibold ${
+                        hasMetan
+                          ? 'border-amber-400/70 bg-amber-50 text-amber-950 dark:border-amber-700/70 dark:bg-amber-950/60 dark:text-amber-100'
+                          : 'border-[var(--dz-success)]/30 bg-[var(--dz-success-bg)] text-[var(--dz-success)]'
+                      }`}
+                    >
+                      {hasMetan ? (
+                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                      ) : (
+                        <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      )}
+                      <span>
+                        {hasMetan ? t.stationMetanSafetyReminder : t.stationCabinSafetyAllowed}
+                      </span>
+                    </div>
+                  );
+                })()}
 
                 {/* Concise Route Steps from Routes API */}
                 {computedRoute &&
@@ -836,7 +1208,7 @@ export function StationsDirectory({
                           block: 'start',
                         });
                       }}
-                      className="dz-focus flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--dz-primary)]/40 bg-[var(--dz-surface-tint)] px-3 text-xs font-bold text-[var(--dz-primary)] transition-colors hover:bg-[#D8E7FE] dark:hover:bg-[#1E3B6B]"
+                      className="dz-focus flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--dz-primary)]/40 bg-[var(--dz-surface-tint)] px-3 text-xs font-bold text-[var(--dz-primary)] dark:text-[#60A5FA] transition-colors hover:bg-[var(--dz-primary)]/15"
                     >
                       <PegmanIcon variant="badge" className="h-4 w-4" />
                       <span>{t.mapView360Btn}</span>
@@ -862,6 +1234,78 @@ export function StationsDirectory({
         </aside>
       </div>
 
+      {/* Best Nearby vs Busy Nearest Savings Comparison Card */}
+      {savingsComparison && (
+        <div
+          data-testid="stations-savings-card"
+          className="dz-card-enter rounded-2xl border border-[var(--dz-success)]/35 bg-[var(--dz-surface)] p-5 shadow-[var(--dz-shadow-sm)]"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--dz-success)]">
+                <Sparkles className="h-4 w-4" aria-hidden="true" />
+                <span>{t.stationsSavingsTitle}</span>
+              </div>
+              <p className="text-xs text-[var(--dz-ink-secondary)]">
+                {t.stationsSavingsSubtitle}:{' '}
+                <strong className="text-[var(--dz-ink)]">
+                  {localizeStationName(
+                    savingsComparison.bestStation.id,
+                    savingsComparison.bestStation.name,
+                  )}
+                </strong>{' '}
+                vs{' '}
+                <span>
+                  {localizeStationName(
+                    savingsComparison.busyStation.id,
+                    savingsComparison.busyStation.name,
+                  )}
+                </span>
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              {savingsComparison.savedMinutes > 0 && (
+                <div className="rounded-xl border border-[var(--dz-success)]/30 bg-[var(--dz-surface-subtle)] px-3.5 py-2">
+                  <div className="text-[10px] font-semibold uppercase tracking-wide text-[var(--dz-ink-muted)]">
+                    {t.stationsSavingsTimeLabel}
+                  </div>
+                  <div className="mt-0.5 flex items-center gap-1 font-mono-tabular text-sm font-extrabold text-[var(--dz-success)]">
+                    <Timer className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>
+                      ~{savingsComparison.savedMinutes} {t.unitMinShort}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              <div className="rounded-xl border border-[var(--dz-primary)]/25 bg-[var(--dz-surface-subtle)] px-3.5 py-2">
+                <div className="text-[10px] font-semibold uppercase tracking-wide text-[var(--dz-ink-muted)]">
+                  {t.stationsSavingsMoneyLabel} ({fuelShortLabel(savingsComparison.fuelCode)})
+                </div>
+                <div className="mt-0.5 font-mono-tabular text-sm font-extrabold text-[var(--dz-primary)] dark:text-[#60A5FA]">
+                  {savingsComparison.savedUzs > 0
+                    ? `+${formatMoney(savingsComparison.savedUzs)}`
+                    : formatMoney(0)}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                data-testid="stations-savings-route-btn"
+                onClick={() =>
+                  handleFocusStationRoute(savingsComparison.bestStation.id)
+                }
+                className="dz-focus inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#16A34A] px-4 text-xs font-bold text-white transition-colors hover:bg-[#15803D]"
+              >
+                <Navigation className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{t.stationsSavingsRouteBtn}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Ranked Stations Directory Grid */}
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -876,12 +1320,82 @@ export function StationsDirectory({
             </span>
           </h2>
           <span className="text-xs font-semibold text-[var(--dz-ink-muted)]">
-            {rankedStations.length}
+            {displayedStations.length}
           </span>
         </div>
 
+        {stationsLoading && stations.length === 0 ? (
+          <div
+            data-testid="stations-directory-skeleton"
+            className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3"
+          >
+            {[0, 1, 2].map((i) => (
+              <div
+                key={i}
+                className="space-y-3 rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6"
+              >
+                <div className="dz-skeleton h-4 w-32 rounded-lg" />
+                <div className="dz-skeleton h-6 w-48 rounded-lg" />
+                <div className="dz-skeleton h-20 w-full rounded-2xl" />
+              </div>
+            ))}
+          </div>
+        ) : stationsError && stations.length === 0 ? (
+          <div
+            data-testid="stations-directory-error"
+            role="alert"
+            className="rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-8 text-center"
+          >
+            <AlertTriangle className="mx-auto h-7 w-7 text-[var(--dz-warning)]" aria-hidden="true" />
+            <p className="mt-2 text-sm font-semibold text-[var(--dz-ink)]">
+              {stationsError}
+            </p>
+            {onRetryStations && (
+              <button
+                type="button"
+                onClick={onRetryStations}
+                className="dz-focus mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[var(--dz-primary)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--dz-primary-hover)]"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{t.retryBtn}</span>
+              </button>
+            )}
+          </div>
+        ) : displayedStations.length === 0 ? (
+          <div
+            data-testid="stations-empty-state"
+            className="rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-10 text-center"
+          >
+            <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--dz-surface-tint)] text-[var(--dz-primary)] dark:text-[#60A5FA]">
+              <Fuel className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <h3 className="mt-3 font-display text-base font-bold text-[var(--dz-ink)]">
+              {searchQuery.trim() || onlyFavorites
+                ? t.stationsEmptySearchTitle
+                : t.noFilteredStationsHint}
+            </h3>
+            <p className="mx-auto mt-1 max-w-md text-xs text-[var(--dz-ink-secondary)]">
+              {t.historyFilterEmptySubtitle}
+            </p>
+            <button
+              type="button"
+              data-testid="reset-station-filters-btn"
+              onClick={() => {
+                setSearchQuery('');
+                setOnlyFavorites(false);
+                setOnlyNoQueue(false);
+                setOnlyFreeBays(false);
+                onChangeFuelFilter('all');
+              }}
+              className="dz-focus mt-4 inline-flex h-10 items-center gap-1.5 rounded-xl bg-[var(--dz-primary)] px-4 text-xs font-semibold text-white hover:bg-[var(--dz-primary-hover)]"
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t.resetFiltersBtn}</span>
+            </button>
+          </div>
+        ) : (
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
-        {rankedStations.map((station, idx) => {
+        {displayedStations.map((station, idx) => {
           const isNearest =
             idx === 0 &&
             (fuelFilter === 'all' || station.supportsSelectedFuel) &&
@@ -892,10 +1406,9 @@ export function StationsDirectory({
           const queueLevel = getEffectiveQueueLevel(station);
           const hasCoords =
             typeof station.lat === 'number' && typeof station.lng === 'number';
-          const distLabel =
-            station.straightDistanceKm !== null
-              ? `${station.straightDistanceKm} ${t.distanceKmUnit}`
-              : `${station.distanceKm} ${t.distanceKmUnit}`;
+          const distKm = station.straightDistanceKm ?? station.distanceKm;
+          const etaMinutes = estimateDriveTimeMinutes(distKm);
+          const distLabel = `${distKm} ${t.distanceKmUnit}`;
 
           const statusLabel =
             station.operationalStatus === 'maintenance'
@@ -907,8 +1420,8 @@ export function StationsDirectory({
             station.operationalStatus === 'maintenance'
               ? 'bg-[var(--dz-danger-bg)] text-[var(--dz-danger)]'
               : station.operationalStatus === 'busy'
-                ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
-                : 'bg-[#E9F7EF] dark:bg-[#0D2B22] text-[#0A7E42] dark:text-[#34D399]';
+                ? 'bg-[var(--dz-warn-bg)] text-[var(--dz-warn)]'
+                : 'bg-[var(--dz-success-bg)] text-[var(--dz-success)]';
           const queueLabel =
             queueLevel === 'high'
               ? t.queueHighLabel
@@ -920,11 +1433,11 @@ export function StationsDirectory({
             <article
               key={station.id}
               data-testid={`station-card-${station.id}`}
-              className={`dz-card-hover flex flex-col justify-between rounded-3xl border bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-sm)] ${
+              className={`dz-card-hover flex flex-col justify-between rounded-2xl border bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-sm)] ${
                 isMaintenance || (!station.supportsSelectedFuel && fuelFilter !== 'all')
                   ? 'border-[var(--dz-border)] opacity-70'
                   : isTarget
-                    ? 'border-[#0A7E42] dark:border-[#34D399]/70 ring-1 ring-[#0A7E42]/20 dark:ring-[#34D399]/25'
+                    ? 'border-[var(--dz-success)] ring-1 ring-[var(--dz-success)]/25'
                     : isSelected
                       ? 'border-[var(--dz-primary)] ring-1 ring-[var(--dz-primary)]/20'
                       : 'border-[var(--dz-border)]'
@@ -933,17 +1446,21 @@ export function StationsDirectory({
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-mono-tabular font-semibold text-[var(--dz-ink-muted)]">
-                    #{idx + 1} · {localizeCity(station.city)} · {distLabel}
+                    #{idx + 1} · {localizeCity(station.city)} · {distLabel} · ~{etaMinutes} {t.unitMinShort} {t.stationEtaDriveSuffix}
                   </span>
-                  {isNearest ? (
-                    <span className="rounded-lg bg-[#E9F7EF] dark:bg-[#0D2B22] px-2 py-0.5 font-bold text-[#0A7E42] dark:text-[#34D399]">
-                      {sortMode === 'best_nearby' ? t.bestMatchBadge : t.nearestStationRank}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {isNearest && (
+                      <span className="rounded-lg bg-[var(--dz-success-bg)] px-2 py-0.5 font-bold text-[var(--dz-success)]">
+                        {sortMode === 'best_nearby' ? t.bestMatchBadge : t.nearestStationRank}
+                      </span>
+                    )}
+                    <span
+                      data-testid={`station-bays-ratio-${station.id}`}
+                      className="font-mono-tabular font-semibold text-[var(--dz-success)]"
+                    >
+                      {t.freeBaysCount} {station.freeBaysForFuel} {t.freeBaysOfConnector} {station.bays.length}
                     </span>
-                  ) : (
-                    <span className="font-mono-tabular font-semibold text-[var(--dz-success)]">
-                      {t.freeBaysCount}: {station.freeBaysForFuel}/{station.bays.length}
-                    </span>
-                  )}
+                  </div>
                 </div>
 
                 {/* Operational status, queue level & car match metadata */}
@@ -969,9 +1486,33 @@ export function StationsDirectory({
                   )}
                 </div>
 
-                <h2 className="mt-2.5 font-display text-lg font-bold text-[var(--dz-ink)]">
-                  {localizeStationName(station.id, station.name)}
-                </h2>
+                <div className="mt-2.5 flex items-start justify-between gap-2">
+                  <h2 className="font-display text-lg font-bold text-[var(--dz-ink)]">
+                    {localizeStationName(station.id, station.name)}
+                  </h2>
+                  <button
+                    type="button"
+                    data-testid={`favorite-station-btn-${station.id}`}
+                    aria-pressed={favoriteIds.includes(station.id)}
+                    aria-label={
+                      favoriteIds.includes(station.id)
+                        ? t.favoriteRemoveAria
+                        : t.favoriteAddAria
+                    }
+                    onClick={() => handleToggleFavorite(station.id)}
+                    className={`dz-focus flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border transition-colors ${
+                      favoriteIds.includes(station.id)
+                        ? 'border-amber-400 bg-amber-50 dark:bg-amber-950/60 text-amber-500'
+                        : 'border-[var(--dz-border)] bg-[var(--dz-bg)] text-[var(--dz-ink-muted)] hover:border-amber-400 hover:text-amber-500'
+                    }`}
+                  >
+                    <Star
+                      className="h-3.5 w-3.5"
+                      fill={favoriteIds.includes(station.id) ? 'currentColor' : 'none'}
+                      aria-hidden="true"
+                    />
+                  </button>
+                </div>
 
                 <div className="mt-1.5 flex items-start gap-1.5 text-xs text-[var(--dz-ink-secondary)]">
                   <MapPin
@@ -1039,6 +1580,33 @@ export function StationsDirectory({
                     },
                   )}
                 </div>
+
+                {(() => {
+                  const hasActiveMetan =
+                    Boolean(station.prices.metan) &&
+                    isFuelEnabledOnStation(station, 'metan');
+                  return (
+                    <div
+                      data-testid={`station-safety-note-${station.id}`}
+                      className={`mt-3 flex items-start gap-2 rounded-xl border px-3 py-2 text-[11px] font-semibold leading-snug ${
+                        hasActiveMetan
+                          ? 'border-amber-400/70 bg-amber-50 text-amber-950 dark:border-amber-700/70 dark:bg-amber-950/60 dark:text-amber-100'
+                          : 'border-[var(--dz-success)]/30 bg-[var(--dz-success-bg)] text-[var(--dz-success)]'
+                      }`}
+                    >
+                      {hasActiveMetan ? (
+                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                      ) : (
+                        <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      )}
+                      <span>
+                        {hasActiveMetan
+                          ? t.stationMetanSafetyReminder
+                          : t.stationCabinSafetyAllowed}
+                      </span>
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="mt-5 flex flex-wrap gap-2">
@@ -1047,7 +1615,7 @@ export function StationsDirectory({
                   onClick={() => handleFocusStationRoute(station.id)}
                   className={`dz-focus flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors ${
                     isTarget
-                      ? 'border-[#0A7E42] dark:border-[#1E6B50] bg-[#E9F7EF] dark:bg-[#0D2B22] text-[#0A7E42] dark:text-[#34D399]'
+                      ? 'border-[var(--dz-success)]/50 bg-[var(--dz-success-bg)] text-[var(--dz-success)]'
                       : 'border-[var(--dz-border)] bg-[var(--dz-surface)] text-[var(--dz-ink)] hover:border-[var(--dz-primary)]'
                   }`}
                 >
@@ -1085,7 +1653,7 @@ export function StationsDirectory({
                   }
                   className={`dz-focus flex h-10 min-w-[120px] flex-1 items-center justify-center gap-1.5 rounded-xl text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm ${
                     isSelected
-                      ? 'bg-[var(--dz-surface-tint)] text-[var(--dz-primary)] hover:bg-[#D8E7FE] dark:hover:bg-[#1E3B6B]'
+                      ? 'bg-[var(--dz-surface-tint)] text-[var(--dz-primary)] dark:text-[#60A5FA] hover:bg-[var(--dz-primary)]/15'
                       : 'bg-[var(--dz-primary)] text-white hover:bg-[var(--dz-primary-hover)]'
                   }`}
                 >
@@ -1099,6 +1667,7 @@ export function StationsDirectory({
           );
         })}
       </div>
+        )}
       </div>
     </section>
   );

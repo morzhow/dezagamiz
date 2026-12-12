@@ -1,18 +1,25 @@
 import type {
+  AdminProfileRole,
   AppView,
   CardNetwork,
+  DezagamizPersonalCard,
   DriverUser,
   DriverVehicle,
   FuelCode,
+  FuelOrder,
   FuelStation,
   LatLngPoint,
+  LinkedCard,
+  OperationFilterType,
   OrderStage,
   PersonalCardTier,
+  PersonalCardTransaction,
   RankedStation,
   StationCity,
   StationCityFilter,
   StationQueueLevel,
   StationSortMode,
+  UnifiedOperationItem,
 } from '../types/dezagamiz';
 
 export const FUEL_META: Record<
@@ -81,6 +88,18 @@ export function validateUzbekPhone(phone: string): boolean {
   return /^998\d{9}$/.test(digits);
 }
 
+export function generateSmsVerificationCode(): string {
+  return Math.floor(1000 + Math.random() * 9000).toString();
+}
+
+export function verifySmsCode(
+  sentCode: string | null | undefined,
+  smsInput: string,
+): boolean {
+  if (!sentCode) return false;
+  return smsInput.replace(/\D/g, '') === sentCode.trim();
+}
+
 export function normalizeUzbekPlate(input: string): string {
   return input
     .toUpperCase()
@@ -112,6 +131,11 @@ export function detectCardNetwork(cardInput: string): CardNetwork | null {
     return 'Mastercard';
   }
   return null;
+}
+
+export function displayCardNetwork(network: CardNetwork): string {
+  if (network === 'dezagamiz' || network === 'GazPay' || network === 'Veltrix') return 'Veltrix';
+  return network;
 }
 
 export function formatCardNumberInput(input: string): string {
@@ -224,10 +248,75 @@ export function canAccessApp(user: DriverUser | null): boolean {
   return Boolean(user.isRegistered && Array.isArray(user.cards) && user.cards.length > 0);
 }
 
-export const CREATOR_ACCESS_CODE = 'MorzhowichKittisiwich88';
+export const CREATOR_ACCESS_CODE = 'DezagamizBoss88';
+
+export const CREATOR_ROLE_CODES: Record<AdminProfileRole, string> = {
+  boss: 'DezagamizBoss88',
+  admin: 'MorzhowichKittisiwich88',
+  operator: 'OperatorAGNKC77',
+  moderator: 'JuryDemo2026',
+};
+
+export function normalizeAdminProfileRole(raw: unknown): AdminProfileRole | null {
+  switch (raw) {
+    case 'boss':
+    case 'super_admin':
+      return 'boss';
+    case 'admin':
+    case 'network_director':
+      return 'admin';
+    case 'operator':
+    case 'senior_operator':
+      return 'operator';
+    case 'moderator':
+    case 'jury_demo':
+      return 'moderator';
+    default:
+      return null;
+  }
+}
+
+export function resolveAvailableAdminRolesByCode(
+  code: string,
+): AdminProfileRole[] {
+  const normalized = code.trim();
+  if (!normalized) return [];
+  if (normalized === CREATOR_ROLE_CODES.boss) {
+    return ['boss'];
+  }
+  if (normalized === CREATOR_ROLE_CODES.admin) {
+    return ['admin'];
+  }
+  if (normalized === CREATOR_ROLE_CODES.operator) {
+    return ['operator'];
+  }
+  if (normalized === CREATOR_ROLE_CODES.moderator) {
+    return ['moderator'];
+  }
+  return [];
+}
+
+export function getAvailableRolesForProfile(
+  role: AdminProfileRole | null | undefined,
+): AdminProfileRole[] {
+  if (!role) return [];
+  return [role];
+}
+
+export function resolveCreatorRoleByCode(
+  code: string,
+  preferredRole?: AdminProfileRole | null,
+): AdminProfileRole | null {
+  const available = resolveAvailableAdminRolesByCode(code);
+  if (available.length === 0) return null;
+  if (preferredRole && available.includes(preferredRole)) {
+    return preferredRole;
+  }
+  return available[0];
+}
 
 export function verifyCreatorCode(code: string): boolean {
-  return code.trim() === CREATOR_ACCESS_CODE;
+  return resolveCreatorRoleByCode(code) !== null;
 }
 
 export const GUEST_MAX_DAYS = 3;
@@ -496,15 +585,77 @@ export function rankStationsBestNearby(
   return ranked;
 }
 
+export function getStationMinPrice(
+  station: FuelStation,
+  fuelFilter: FuelCode | 'all' = 'all',
+): number {
+  if (fuelFilter !== 'all') {
+    const p = station.prices[fuelFilter];
+    return typeof p === 'number' && isFuelEnabledOnStation(station, fuelFilter)
+      ? p
+      : Number.POSITIVE_INFINITY;
+  }
+  const enabledPrices = (['metan', 'propan', 'ai92', 'ai95'] as FuelCode[])
+    .filter((code) => isFuelEnabledOnStation(station, code) && typeof station.prices[code] === 'number')
+    .map((code) => station.prices[code] as number);
+  return enabledPrices.length > 0 ? Math.min(...enabledPrices) : Number.POSITIVE_INFINITY;
+}
+
+export function filterStationsByQuery(
+  stations: FuelStation[],
+  query: string,
+): FuelStation[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return stations;
+  return stations.filter((station) => {
+    const haystack = `${station.name} ${station.city} ${station.address} ${station.geocodeQuery || ''}`.toLowerCase();
+    return haystack.includes(q);
+  });
+}
+
 export function rankStationsWithMode(
   origin: LatLngPoint | null,
   stations: FuelStation[],
   fuelFilter: FuelCode | 'all' = 'all',
   sortMode: StationSortMode = 'nearest',
   vehicleCarModel?: string | null,
+  favoriteStationIds: readonly string[] = [],
 ): RankedStation[] {
   if (sortMode === 'best_nearby') {
     return rankStationsBestNearby(origin, stations, fuelFilter, vehicleCarModel);
+  }
+  if (sortMode === 'cheapest') {
+    const ranked = rankStationsByProximity(origin, stations, fuelFilter, vehicleCarModel);
+    ranked.sort((a, b) => {
+      const aMaint = a.operationalStatus === 'maintenance' ? 1 : 0;
+      const bMaint = b.operationalStatus === 'maintenance' ? 1 : 0;
+      if (aMaint !== bMaint) return aMaint - bMaint;
+      if (a.supportsSelectedFuel !== b.supportsSelectedFuel) {
+        return a.supportsSelectedFuel ? -1 : 1;
+      }
+      const priceA = getStationMinPrice(a, fuelFilter);
+      const priceB = getStationMinPrice(b, fuelFilter);
+      if (priceA !== priceB) return priceA - priceB;
+      const distA = a.straightDistanceKm ?? a.distanceKm;
+      const distB = b.straightDistanceKm ?? b.distanceKm;
+      return distA - distB;
+    });
+    return ranked;
+  }
+  if (sortMode === 'favorites') {
+    const favSet = new Set(favoriteStationIds);
+    const ranked = rankStationsBestNearby(origin, stations, fuelFilter, vehicleCarModel);
+    ranked.sort((a, b) => {
+      const aFav = favSet.has(a.id) ? 1 : 0;
+      const bFav = favSet.has(b.id) ? 1 : 0;
+      if (aFav !== bFav) return bFav - aFav;
+      const scoreDiff = (b.bestScore ?? 0) - (a.bestScore ?? 0);
+      if (scoreDiff !== 0) return scoreDiff;
+      const distA = a.straightDistanceKm ?? a.distanceKm;
+      const distB = b.straightDistanceKm ?? b.distanceKm;
+      return distA - distB;
+    });
+    return ranked;
   }
   return rankStationsByProximity(origin, stations, fuelFilter, vehicleCarModel);
 }
@@ -1174,15 +1325,106 @@ export function accuracyMetersToPixels(
   return Math.min(400, Math.round(px * 10) / 10);
 }
 
-export function computeBayDisplayCode(stationId: string, bayNumber: number): string {
-  const seed = `${stationId}#${bayNumber}`;
+export function computeBayDisplayCode(
+  stationId: string,
+  bayNumber: number,
+  fuelCode?: FuelCode,
+): string {
+  const seed = `${stationId}#${bayNumber}${fuelCode ? `#${fuelCode}` : ''}`;
   let hash = 2166136261;
   for (let i = 0; i < seed.length; i += 1) {
     hash ^= seed.charCodeAt(i);
     hash = Math.imul(hash, 16777619);
   }
+  if (fuelCode === 'ai92') {
+    const suffix = String((hash >>> 0) % 100).padStart(2, '0');
+    return `92${suffix}`;
+  }
+  if (fuelCode === 'ai95') {
+    const suffix = String((hash >>> 0) % 100).padStart(2, '0');
+    return `95${suffix}`;
+  }
   const codeNum = 1000 + ((hash >>> 0) % 9000);
   return String(codeNum);
+}
+
+export function formatBayQrPayload(bayNumber: number, code: string): string {
+  return `VELTRIX:COL-${bayNumber}:${code}`;
+}
+
+export interface ParsedBayConfirmation {
+  raw: string;
+  source: 'qr' | 'digits' | 'partial' | 'invalid';
+  extractedCode: string;
+  qrBayNumber: number | null;
+  matchesBay: boolean;
+}
+
+export function parseBayConfirmationInput(
+  rawInput: string,
+  expectedBayNumber?: number,
+): ParsedBayConfirmation {
+  const trimmed = rawInput.trim();
+  if (!trimmed) {
+    return {
+      raw: rawInput,
+      source: 'partial',
+      extractedCode: '',
+      qrBayNumber: null,
+      matchesBay: true,
+    };
+  }
+
+  const qrMatch = trimmed.match(/^(?:DEZAGAMIZ|GAZPAY|VELTRIX):COL-(\d+):(\d{4})$/i);
+  if (qrMatch) {
+    const qrBayNumber = Number(qrMatch[1]);
+    const extractedCode = qrMatch[2];
+    const matchesBay =
+      expectedBayNumber === undefined || qrBayNumber === expectedBayNumber;
+    return {
+      raw: rawInput,
+      source: 'qr',
+      extractedCode,
+      qrBayNumber,
+      matchesBay,
+    };
+  }
+
+  const qrPrefixLegacy = 'DEZAGAMIZ:COL-';
+  const qrPrefixPrevious = 'GAZPAY:COL-';
+  const qrPrefixBrand = 'VELTRIX:COL-';
+  if (
+    qrPrefixLegacy.startsWith(trimmed.toUpperCase()) ||
+    qrPrefixPrevious.startsWith(trimmed.toUpperCase()) ||
+    qrPrefixBrand.startsWith(trimmed.toUpperCase()) ||
+    /^(?:DEZAGAMIZ|GAZPAY|VELTRIX):COL-\d*:?\d{0,4}$/i.test(trimmed)
+  ) {
+    return {
+      raw: rawInput,
+      source: 'partial',
+      extractedCode: '',
+      qrBayNumber: null,
+      matchesBay: true,
+    };
+  }
+
+  if (/^\d{1,4}$/.test(trimmed)) {
+    return {
+      raw: rawInput,
+      source: trimmed.length === 4 ? 'digits' : 'partial',
+      extractedCode: trimmed.length === 4 ? trimmed : '',
+      qrBayNumber: null,
+      matchesBay: true,
+    };
+  }
+
+  return {
+    raw: rawInput,
+    source: 'invalid',
+    extractedCode: '',
+    qrBayNumber: null,
+    matchesBay: false,
+  };
 }
 
 export type VehiclePowertrain = 'ice_gbo_ready' | 'hybrid_petrol' | 'ev_only';
@@ -1362,3 +1604,570 @@ export function getVehicleFuelProfile(carModel: string | null | undefined): Vehi
     supportsGas: true,
   };
 }
+
+export type FuelCalcMode = 'amount' | 'volume';
+
+export const FULL_TANK_VOLUME_BY_FUEL: Record<FuelCode, number> = {
+  metan: 45,
+  propan: 50,
+  ai92: 45,
+  ai95: 45,
+};
+
+export function calculateFullTankAmount(
+  fuelCode: FuelCode,
+  pricePerUnit: number,
+): { amountUzs: number; volume: number } {
+  const tankUnits = FULL_TANK_VOLUME_BY_FUEL[fuelCode] ?? 45;
+  if (!Number.isFinite(pricePerUnit) || pricePerUnit <= 0) {
+    return { amountUzs: 260000, volume: tankUnits };
+  }
+  const raw = tankUnits * pricePerUnit;
+  const rounded = Math.round(raw / 1000) * 1000;
+  const amountUzs = Math.max(10000, Math.min(2000000, rounded));
+  return {
+    amountUzs,
+    volume: calculateFuelVolume(amountUzs, pricePerUnit),
+  };
+}
+
+export function calculateFuelOrderQuote(params: {
+  mode: FuelCalcMode;
+  amountUzs: number;
+  volumeUnits: number;
+  pricePerUnit: number;
+  cashbackTier?: PersonalCardTier | null;
+}): {
+  amountUzs: number;
+  volume: number;
+  cashbackUzsStandard: number;
+  cashbackUzsPrime: number;
+  activeCashbackUzs: number;
+} {
+  const { mode, amountUzs, volumeUnits, pricePerUnit, cashbackTier } = params;
+  const safePrice =
+    Number.isFinite(pricePerUnit) && pricePerUnit > 0 ? pricePerUnit : 0;
+
+  let resolvedAmount = 0;
+  let resolvedVolume = 0;
+
+  if (mode === 'volume') {
+    resolvedVolume =
+      Number.isFinite(volumeUnits) && volumeUnits > 0
+        ? Math.round(volumeUnits * 100) / 100
+        : 0;
+    resolvedAmount =
+      safePrice > 0
+        ? Math.max(0, Math.round(resolvedVolume * safePrice))
+        : Math.max(0, Math.round(amountUzs));
+  } else {
+    resolvedAmount =
+      Number.isFinite(amountUzs) && amountUzs > 0 ? Math.round(amountUzs) : 0;
+    resolvedVolume =
+      safePrice > 0 ? calculateFuelVolume(resolvedAmount, safePrice) : 0;
+  }
+
+  const cashbackUzsStandard = calculatePersonalCardCashback(
+    resolvedAmount,
+    'standard',
+  );
+  const cashbackUzsPrime = calculatePersonalCardCashback(
+    resolvedAmount,
+    'prime',
+  );
+  const activeCashbackUzs =
+    cashbackTier === 'standard' ? cashbackUzsStandard : cashbackUzsPrime;
+
+  return {
+    amountUzs: resolvedAmount,
+    volume: resolvedVolume,
+    cashbackUzsStandard,
+    cashbackUzsPrime,
+    activeCashbackUzs,
+  };
+}
+
+export interface StationSavingsComparison {
+  bestStation: RankedStation;
+  busyStation: RankedStation;
+  savedMinutes: number;
+  savedUzs: number;
+  fuelCode: FuelCode;
+}
+
+function estimateStationWaitMinutes(station: FuelStation): number {
+  if (
+    typeof station.estimatedWaitMinutes === 'number' &&
+    Number.isFinite(station.estimatedWaitMinutes) &&
+    station.estimatedWaitMinutes >= 0
+  ) {
+    return station.estimatedWaitMinutes;
+  }
+  const q = getEffectiveQueueLevel(station);
+  if (q === 'high') return 18;
+  if (q === 'medium') return 9;
+  return station.operationalStatus === 'busy' ? 12 : 1;
+}
+
+export function compareBestVsBusyNearest(params: {
+  stations: RankedStation[];
+  fuelCode: FuelCode | 'all';
+  fillUnits?: number;
+}): StationSavingsComparison | null {
+  const { stations, fuelCode, fillUnits = 30 } = params;
+  const openStations = stations.filter(
+    (s) => s.operationalStatus !== 'maintenance',
+  );
+  if (openStations.length < 2) return null;
+
+  const bestCandidate =
+    openStations.find(
+      (s) =>
+        (fuelCode === 'all' || s.supportsSelectedFuel) &&
+        getEffectiveQueueLevel(s) !== 'high',
+    ) || openStations[0];
+
+  const others = openStations
+    .filter((s) => s.id !== bestCandidate.id)
+    .sort((a, b) => {
+      const waitDiff =
+        estimateStationWaitMinutes(b) - estimateStationWaitMinutes(a);
+      if (waitDiff !== 0) return waitDiff;
+      const distA = a.straightDistanceKm ?? a.distanceKm;
+      const distB = b.straightDistanceKm ?? b.distanceKm;
+      return distA - distB;
+    });
+
+  const bestDist = bestCandidate.straightDistanceKm ?? bestCandidate.distanceKm;
+  const bestWait = estimateStationWaitMinutes(bestCandidate);
+  const bestTotalMin = bestWait + Math.round(bestDist * 2);
+
+  let bestComparison: StationSavingsComparison | null = null;
+  for (const busyCandidate of others) {
+    const targetFuel: FuelCode =
+      fuelCode !== 'all' &&
+      bestCandidate.prices[fuelCode] &&
+      busyCandidate.prices[fuelCode]
+        ? fuelCode
+        : (['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]).find(
+            (c) =>
+              Boolean(bestCandidate.prices[c]) &&
+              Boolean(busyCandidate.prices[c]),
+          ) || 'metan';
+
+    const busyDist = busyCandidate.straightDistanceKm ?? busyCandidate.distanceKm;
+    const busyWait = estimateStationWaitMinutes(busyCandidate);
+    const busyTotalMin = busyWait + Math.round(busyDist * 2);
+    const savedMinutes = Math.max(0, busyTotalMin - bestTotalMin);
+
+    const bestPrice = bestCandidate.prices[targetFuel] || 0;
+    const busyPrice = busyCandidate.prices[targetFuel] || 0;
+    const savedUzs =
+      bestPrice > 0 && busyPrice > bestPrice
+        ? Math.round((busyPrice - bestPrice) * fillUnits)
+        : 0;
+
+    if (savedMinutes > 0 || savedUzs > 0) {
+      if (
+        !bestComparison ||
+        savedMinutes + savedUzs / 500 >
+          bestComparison.savedMinutes + bestComparison.savedUzs / 500
+      ) {
+        bestComparison = {
+          bestStation: bestCandidate,
+          busyStation: busyCandidate,
+          savedMinutes,
+          savedUzs,
+          fuelCode: targetFuel,
+        };
+      }
+    }
+  }
+
+  return bestComparison;
+}
+
+export function computeSoliqFiscalId(
+  receiptCode: string,
+  stationId: string,
+): string {
+  const seed = `${receiptCode}|${stationId}|SOLIQ-UZ`;
+  let hash = 2166136261;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash ^= seed.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const num = String(hash >>> 0).padStart(10, '0').slice(0, 10);
+  return `FM-${num}`;
+}
+
+export function generateDeterministicQrMatrix(
+  payload: string,
+  size: number = 25,
+): boolean[][] {
+  const n = Math.max(21, Math.min(33, size));
+  const grid: boolean[][] = Array.from({ length: n }, () =>
+    Array.from({ length: n }, () => false),
+  );
+  const reserved: boolean[][] = Array.from({ length: n }, () =>
+    Array.from({ length: n }, () => false),
+  );
+
+  const placeFinder = (r0: number, c0: number) => {
+    for (let dr = -1; dr <= 7; dr += 1) {
+      for (let dc = -1; dc <= 7; dc += 1) {
+        const r = r0 + dr;
+        const c = c0 + dc;
+        if (r < 0 || r >= n || c < 0 || c >= n) continue;
+        reserved[r][c] = true;
+        if (dr === -1 || dr === 7 || dc === -1 || dc === 7) {
+          grid[r][c] = false;
+        } else {
+          const isOuter = dr === 0 || dr === 6 || dc === 0 || dc === 6;
+          const isInner = dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4;
+          grid[r][c] = isOuter || isInner;
+        }
+      }
+    }
+  };
+
+  placeFinder(0, 0);
+  placeFinder(0, n - 7);
+  placeFinder(n - 7, 0);
+
+  // Timing patterns
+  for (let i = 8; i < n - 8; i += 1) {
+    reserved[6][i] = true;
+    grid[6][i] = i % 2 === 0;
+    reserved[i][6] = true;
+    grid[i][6] = i % 2 === 0;
+  }
+
+  // Alignment box near bottom-right
+  const ar0 = n - 9;
+  const ac0 = n - 9;
+  for (let dr = 0; dr < 5; dr += 1) {
+    for (let dc = 0; dc < 5; dc += 1) {
+      const r = ar0 + dr;
+      const c = ac0 + dc;
+      reserved[r][c] = true;
+      grid[r][c] =
+        dr === 0 ||
+        dr === 4 ||
+        dc === 0 ||
+        dc === 4 ||
+        (dr === 2 && dc === 2);
+    }
+  }
+
+  // Seed xorshift32 from FNV-1a of payload
+  let state = 2166136261;
+  for (let i = 0; i < payload.length; i += 1) {
+    state ^= payload.charCodeAt(i);
+    state = Math.imul(state, 16777619);
+  }
+  if (state === 0) state = 0x9e3779b9;
+
+  for (let r = 0; r < n; r += 1) {
+    for (let c = 0; c < n; c += 1) {
+      if (reserved[r][c]) continue;
+      state ^= state << 13;
+      state ^= state >>> 17;
+      state ^= state << 5;
+      grid[r][c] = (state & 1) === 1;
+    }
+  }
+
+  return grid;
+}
+
+export function estimateDriveTimeMinutes(distanceKm: number): number {
+  if (!Number.isFinite(distanceKm) || distanceKm <= 0) return 1;
+  // Realistic urban average speed ~34 km/h across Uzbekistan city centers
+  return Math.max(1, Math.round((distanceKm / 34) * 60));
+}
+
+export const RECENT_ORDERS_STORAGE_KEY = 'dezagamiz_recent_orders_v1';
+const MAX_LOCAL_RECENT_ORDERS = 20;
+
+export interface StorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+function getDefaultStorage(): StorageLike | null {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage;
+    }
+  } catch {
+    // Ignore storage access restrictions
+  }
+  return null;
+}
+
+export function loadRecentOrdersFromStorage(
+  storage: StorageLike | null = getDefaultStorage(),
+): FuelOrder[] {
+  if (!storage) return [];
+  try {
+    const raw = storage.getItem(RECENT_ORDERS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is FuelOrder =>
+          Boolean(
+            item &&
+              typeof item === 'object' &&
+              typeof item.id === 'string' &&
+              typeof item.stationId === 'string' &&
+              typeof item.amountUzs === 'number',
+          ),
+      )
+      .slice(0, MAX_LOCAL_RECENT_ORDERS);
+  } catch {
+    return [];
+  }
+}
+
+export function saveRecentOrdersToStorage(
+  orders: FuelOrder[],
+  storage: StorageLike | null = getDefaultStorage(),
+): FuelOrder[] {
+  const deduped: FuelOrder[] = [];
+  const seen = new Set<string>();
+  const sorted = [...orders].sort(
+    (a, b) =>
+      new Date(b.completedAt || b.createdAt).getTime() -
+      new Date(a.completedAt || a.createdAt).getTime(),
+  );
+  for (const order of sorted) {
+    if (!order || typeof order.id !== 'string' || seen.has(order.id)) continue;
+    seen.add(order.id);
+    deduped.push(order);
+    if (deduped.length >= MAX_LOCAL_RECENT_ORDERS) break;
+  }
+  if (storage) {
+    try {
+      storage.setItem(RECENT_ORDERS_STORAGE_KEY, JSON.stringify(deduped));
+    } catch {
+      // Ignore quota exceeded / private mode errors
+    }
+  }
+  return deduped;
+}
+
+export function mergeOrdersWithLocalHistory(
+  serverOrders: FuelOrder[],
+  localOrders: FuelOrder[],
+): FuelOrder[] {
+  const byId = new Map<string, FuelOrder>();
+  for (const order of localOrders) {
+    if (order?.id) byId.set(order.id, order);
+  }
+  for (const order of serverOrders) {
+    if (order?.id) byId.set(order.id, order);
+  }
+  return Array.from(byId.values())
+    .sort(
+      (a, b) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+    )
+    .slice(0, MAX_LOCAL_RECENT_ORDERS);
+}
+
+export interface RepeatOrderDraft {
+  stationId: string;
+  stationName: string;
+  bayNumber: number;
+  fuelCode: FuelCode;
+  amountUzs: number;
+  nonce: number;
+}
+
+export function buildRepeatOrderDraft(
+  order: FuelOrder,
+  nonce: number = Date.now(),
+): RepeatOrderDraft {
+  return {
+    stationId: order.stationId,
+    stationName: order.stationName,
+    bayNumber: order.bayNumber,
+    fuelCode: order.fuelCode,
+    amountUzs: Math.max(10000, Math.round(order.amountUzs)),
+    nonce,
+  };
+}
+
+export const FAVORITE_STATIONS_STORAGE_KEY = 'dezagamiz_favorite_stations_v1';
+
+export function loadFavoriteStationIds(
+  storage: StorageLike | null = getDefaultStorage(),
+): string[] {
+  if (!storage) return [];
+  try {
+    const raw = storage.getItem(FAVORITE_STATIONS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return Array.from(
+      new Set(parsed.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)),
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function saveFavoriteStationIds(
+  ids: readonly string[],
+  storage: StorageLike | null = getDefaultStorage(),
+): string[] {
+  const unique = Array.from(
+    new Set(ids.filter((id) => typeof id === 'string' && id.trim().length > 0)),
+  );
+  if (storage) {
+    try {
+      storage.setItem(FAVORITE_STATIONS_STORAGE_KEY, JSON.stringify(unique));
+    } catch {
+      // Ignore storage write errors
+    }
+  }
+  return unique;
+}
+
+export function toggleFavoriteStationId(
+  currentIds: readonly string[],
+  stationId: string,
+  storage: StorageLike | null = getDefaultStorage(),
+): string[] {
+  const exists = currentIds.includes(stationId);
+  const next = exists
+    ? currentIds.filter((id) => id !== stationId)
+    : [...currentIds, stationId];
+  return saveFavoriteStationIds(next, storage);
+}
+
+export function canDeleteLinkedCard(cards: readonly LinkedCard[]): boolean {
+  return cards.length > 1;
+}
+
+export function buildUnifiedOperations(
+  orders: readonly FuelOrder[],
+  personalCard?: DezagamizPersonalCard | null,
+): UnifiedOperationItem[] {
+  const txs = Array.isArray(personalCard?.transactions)
+    ? personalCard.transactions
+    : [];
+  const paymentByReceipt = new Map<string, PersonalCardTransaction>();
+  for (const tx of txs) {
+    if (tx.type === 'payment' && tx.receiptCode) {
+      paymentByReceipt.set(tx.receiptCode, tx);
+    }
+  }
+
+  const orderReceipts = new Set<string>();
+  const items: UnifiedOperationItem[] = [];
+
+  for (const order of orders) {
+    if (order.receiptCode) orderReceipts.add(order.receiptCode);
+    const matchingPaymentTx = order.receiptCode
+      ? paymentByReceipt.get(order.receiptCode)
+      : undefined;
+    items.push({
+      id: order.id,
+      kind: 'refuel',
+      direction: 'out',
+      title: order.stationName,
+      subtitle: `${order.fuelLabel} · №${order.bayNumber}`,
+      amountUzs: order.amountUzs,
+      cashbackUzs: order.cashbackUzs,
+      balanceAfterUzs: matchingPaymentTx?.balanceAfterUzs,
+      receiptCode: order.receiptCode,
+      stationId: order.stationId,
+      stationName: order.stationName,
+      carModel: order.carModel,
+      plateNumber: order.plateNumber,
+      fuelCode: order.fuelCode,
+      createdAt: order.createdAt,
+      order,
+      transaction: matchingPaymentTx,
+    });
+  }
+
+  for (const tx of txs) {
+    if (tx.type === 'payment' && tx.receiptCode && orderReceipts.has(tx.receiptCode)) {
+      continue;
+    }
+    const kind: UnifiedOperationItem['kind'] =
+      tx.type === 'topup' || tx.type === 'issue_topup'
+        ? 'topup'
+        : tx.type === 'cashback'
+          ? 'cashback'
+          : 'refuel';
+    items.push({
+      id: tx.id,
+      kind,
+      direction: tx.amountUzs >= 0 ? 'in' : 'out',
+      title: tx.stationName || tx.description,
+      subtitle: tx.description,
+      amountUzs: Math.abs(tx.amountUzs),
+      balanceAfterUzs: tx.balanceAfterUzs,
+      receiptCode: tx.receiptCode,
+      stationName: tx.stationName,
+      createdAt: tx.createdAt,
+      transaction: tx,
+    });
+  }
+
+  return items.sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+  );
+}
+
+export function filterUnifiedOperations(
+  items: readonly UnifiedOperationItem[],
+  filter: OperationFilterType,
+  query: string,
+): UnifiedOperationItem[] {
+  const q = query.trim().toLowerCase();
+  return items.filter((item) => {
+    if (filter === 'refuels' && item.kind !== 'refuel') return false;
+    if (filter === 'topups' && item.kind !== 'topup') return false;
+    if (filter === 'cashback' && item.kind !== 'cashback') return false;
+    if (!q) return true;
+    const haystack = [
+      item.receiptCode || '',
+      item.id,
+      item.stationName || '',
+      item.title,
+      item.subtitle,
+      item.carModel || '',
+      item.plateNumber || '',
+    ]
+      .join(' ')
+      .toLowerCase();
+    return haystack.includes(q);
+  });
+}
+
+export function filterPersonalCardTransactions(
+  transactions: readonly PersonalCardTransaction[],
+  filter: OperationFilterType,
+  query: string,
+): PersonalCardTransaction[] {
+  const q = query.trim().toLowerCase();
+  return transactions.filter((tx) => {
+    if (filter === 'refuels' && tx.type !== 'payment') return false;
+    if (filter === 'topups' && tx.type !== 'topup' && tx.type !== 'issue_topup') {
+      return false;
+    }
+    if (filter === 'cashback' && tx.type !== 'cashback') return false;
+    if (!q) return true;
+    const haystack = `${tx.receiptCode || ''} ${tx.id} ${tx.stationName || ''} ${tx.description}`.toLowerCase();
+    return haystack.includes(q);
+  });
+}
+
+

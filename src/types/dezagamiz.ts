@@ -1,8 +1,21 @@
-export type CardNetwork = 'Uzcard' | 'Humo' | 'Visa' | 'Mastercard' | 'dezagamiz';
+export type CardNetwork = 'Uzcard' | 'Humo' | 'Visa' | 'Mastercard' | 'Veltrix' | 'GazPay' | 'dezagamiz';
 
 export type PersonalCardTier = 'standard' | 'prime';
 
 export type PersonalCardStyle = 'cobalt' | 'arctic' | 'night';
+
+export type PersonalCardTxType = 'issue_topup' | 'topup' | 'payment' | 'cashback';
+
+export interface PersonalCardTransaction {
+  id: string;
+  type: PersonalCardTxType;
+  amountUzs: number;
+  balanceAfterUzs: number;
+  description: string;
+  stationName?: string;
+  receiptCode?: string;
+  createdAt: string;
+}
 
 export interface DezagamizPersonalCard {
   id: string;
@@ -20,6 +33,7 @@ export interface DezagamizPersonalCard {
   carModel: string;
   plateNumber: string;
   issuedAt: string;
+  transactions?: PersonalCardTransaction[];
 }
 
 export type FuelCode = 'metan' | 'propan' | 'ai92' | 'ai95';
@@ -40,6 +54,12 @@ export type AppView =
   | 'creator';
 
 export type AccessRole = 'admin' | 'driver';
+
+export type AdminProfileRole =
+  | 'boss'
+  | 'admin'
+  | 'operator'
+  | 'moderator';
 
 export type StationCity = 'Ташкент' | 'Самарканд' | 'Бухара' | 'Фергана';
 
@@ -129,7 +149,29 @@ export interface NearbyPlaceItem {
 
 export type StationOperationalStatus = 'open' | 'busy' | 'maintenance';
 export type StationQueueLevel = 'low' | 'medium' | 'high';
-export type StationSortMode = 'nearest' | 'best_nearby';
+export type StationSortMode = 'nearest' | 'best_nearby' | 'cheapest' | 'favorites';
+
+export type OperationFilterType = 'all' | 'refuels' | 'topups' | 'cashback';
+
+export interface UnifiedOperationItem {
+  id: string;
+  kind: 'refuel' | 'topup' | 'cashback';
+  direction: 'in' | 'out';
+  title: string;
+  subtitle: string;
+  amountUzs: number;
+  cashbackUzs?: number;
+  balanceAfterUzs?: number;
+  receiptCode?: string;
+  stationId?: string;
+  stationName?: string;
+  carModel?: string;
+  plateNumber?: string;
+  fuelCode?: FuelCode;
+  createdAt: string;
+  order?: FuelOrder;
+  transaction?: PersonalCardTransaction;
+}
 
 export interface FuelStation {
   id: string;
@@ -204,6 +246,8 @@ export interface SessionPayload {
   authenticated: boolean;
   isCreator: boolean;
   creatorRole: AccessRole | null;
+  adminProfileRole?: AdminProfileRole | null;
+  availableAdminRoles?: AdminProfileRole[];
   isGuest: boolean;
   guestExpiresAt: string | null;
   guestExpired?: boolean;

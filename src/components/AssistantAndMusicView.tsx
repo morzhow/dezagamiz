@@ -11,15 +11,20 @@ import {
   Bell,
   Bot,
   Check,
+  CreditCard,
   Download,
+  Fuel,
   Headphones,
   Loader2,
   MapPin,
   Music,
+  Navigation,
   Pause,
   Play,
   Repeat,
+  RotateCcw,
   Send,
+  ShieldAlert,
   SkipForward,
   Sliders,
   Trash2,
@@ -149,6 +154,38 @@ export function AssistantAndMusicView({
     t.assistantPrompt4,
   ];
 
+  const quickAiScenarios: ReadonlyArray<{
+    id: string;
+    title: string;
+    prompt: string;
+    icon: typeof Fuel;
+  }> = [
+    {
+      id: 'fuel',
+      title: t.assistantScenarioFuelTitle,
+      prompt: t.assistantScenarioFuelPrompt,
+      icon: Fuel,
+    },
+    {
+      id: 'metan',
+      title: t.assistantScenarioMetanTitle,
+      prompt: t.assistantScenarioMetanPrompt,
+      icon: ShieldAlert,
+    },
+    {
+      id: 'card',
+      title: t.assistantScenarioCardTitle,
+      prompt: t.assistantScenarioCardPrompt,
+      icon: CreditCard,
+    },
+    {
+      id: 'station',
+      title: t.assistantScenarioStationTitle,
+      prompt: t.assistantScenarioStationPrompt,
+      icon: Navigation,
+    },
+  ];
+
   const quickMelodyMoods = [
     t.musicMood1,
     t.musicMood2,
@@ -178,6 +215,7 @@ export function AssistantAndMusicView({
   const [chatInput, setChatInput] = useState('');
   const [sendingChat, setSendingChat] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
+  const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
 
   // Music Studio state
@@ -256,6 +294,7 @@ export function AssistantAndMusicView({
     if (!clean || sendingChat) return;
 
     setChatError(null);
+    setLastFailedPrompt(null);
     const userMsg: AssistantChatMessage = {
       id: `usr-${Date.now().toString(36)}`,
       role: 'user',
@@ -299,9 +338,15 @@ export function AssistantAndMusicView({
       const msg =
         err instanceof Error ? err.message : t.assistantErrReply;
       setChatError(msg);
+      setLastFailedPrompt(clean);
     } finally {
       setSendingChat(false);
     }
+  }
+
+  function handleRetryLastPrompt() {
+    if (!lastFailedPrompt || sendingChat) return;
+    void submitChatText(lastFailedPrompt);
   }
 
   function handleChatSubmit(e: FormEvent) {
@@ -318,6 +363,7 @@ export function AssistantAndMusicView({
 
   function handleClearChat() {
     setChatError(null);
+    setLastFailedPrompt(null);
     setMessages([
       {
         id: 'welcome-msg',
@@ -470,7 +516,7 @@ export function AssistantAndMusicView({
         {/* LEFT COLUMN: Personal Gemini AI Assistant */}
         <div
           data-testid="ai-assistant-panel"
-          className="flex min-w-0 flex-col rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-4 shadow-[var(--dz-shadow-sm)] sm:p-6 lg:col-span-7"
+          className="flex min-w-0 flex-col rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-4 shadow-[var(--dz-shadow-sm)] sm:p-6 lg:col-span-7"
         >
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--dz-border)] pb-4">
             <div className="min-w-0 flex items-center gap-3">
@@ -497,15 +543,86 @@ export function AssistantAndMusicView({
             </button>
           </div>
 
+          {/* Categorized Quick Scenarios */}
+          <div className="mt-3.5 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--dz-ink-muted)]">
+                {t.assistantQuickScenariosTitle}
+              </span>
+              {onNavigateView && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="assistant-quick-nav-fuel"
+                    onClick={() => onNavigateView('fuel')}
+                    className="dz-focus inline-flex min-h-[28px] items-center gap-1 rounded-lg border border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] px-2 py-1 text-[11px] font-semibold text-[var(--dz-primary)] hover:border-[var(--dz-primary)]"
+                  >
+                    <Fuel className="h-3 w-3" aria-hidden="true" />
+                    <span>{t.assistantQuickNavFuel}</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="assistant-quick-nav-stations"
+                    onClick={() => onNavigateView('stations')}
+                    className="dz-focus inline-flex min-h-[28px] items-center gap-1 rounded-lg border border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] px-2 py-1 text-[11px] font-semibold text-[var(--dz-primary)] hover:border-[var(--dz-primary)]"
+                  >
+                    <MapPin className="h-3 w-3" aria-hidden="true" />
+                    <span>{t.assistantQuickNavStations}</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="assistant-quick-nav-cards"
+                    onClick={() => onNavigateView('profile')}
+                    className="dz-focus inline-flex min-h-[28px] items-center gap-1 rounded-lg border border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] px-2 py-1 text-[11px] font-semibold text-[var(--dz-primary)] hover:border-[var(--dz-primary)]"
+                  >
+                    <CreditCard className="h-3 w-3" aria-hidden="true" />
+                    <span>{t.assistantQuickNavCards}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div
+              data-testid="assistant-quick-scenarios"
+              className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+            >
+              {quickAiScenarios.map((sc) => {
+                const Icon = sc.icon;
+                return (
+                  <button
+                    key={sc.id}
+                    type="button"
+                    data-testid={`assistant-scenario-${sc.id}`}
+                    disabled={sendingChat}
+                    onClick={() => void submitChatText(sc.prompt)}
+                    className="dz-focus flex items-start gap-2.5 rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] p-2.5 text-left transition-colors hover:border-[var(--dz-primary)] hover:bg-[var(--dz-surface-tint)] disabled:opacity-60"
+                  >
+                    <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-[var(--dz-surface)] text-[var(--dz-primary)] shadow-[var(--dz-shadow-sm)]">
+                      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-xs font-bold text-[var(--dz-ink)]">
+                        {sc.title}
+                      </span>
+                      <span className="mt-0.5 line-clamp-1 block text-[11px] text-[var(--dz-ink-secondary)]">
+                        {sc.prompt}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Starter Prompt Actions */}
-          <div className="mt-3 flex flex-wrap gap-1.5">
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
             {quickAiPrompts.map((prompt) => (
               <button
                 key={prompt}
                 type="button"
                 disabled={sendingChat}
                 onClick={() => void submitChatText(prompt)}
-                className="dz-focus min-h-[36px] rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] px-3 py-1.5 text-left text-xs font-medium text-[var(--dz-ink)] transition-colors hover:border-[var(--dz-primary)] hover:bg-[var(--dz-surface-tint)] disabled:opacity-60"
+                className="dz-focus min-h-[34px] rounded-xl border border-[var(--dz-border)] bg-[var(--dz-bg)] px-2.5 py-1 text-left text-[11px] font-medium text-[var(--dz-ink-secondary)] transition-colors hover:border-[var(--dz-primary)] hover:text-[var(--dz-ink)] disabled:opacity-60"
               >
                 {prompt}
               </button>
@@ -635,10 +752,24 @@ export function AssistantAndMusicView({
             <div
               role="alert"
               data-testid="ai-chat-error"
-              className="mt-3 flex items-start gap-2.5 rounded-2xl border border-[var(--dz-danger)]/35 bg-[var(--dz-danger-bg)] px-4 py-3 text-xs text-[var(--dz-danger)]"
+              className="mt-3 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[var(--dz-danger)]/35 bg-[var(--dz-danger-bg)] px-4 py-3 text-xs text-[var(--dz-danger)]"
             >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>{chatError}</span>
+              <div className="flex items-start gap-2">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{chatError}</span>
+              </div>
+              {lastFailedPrompt && (
+                <button
+                  type="button"
+                  data-testid="ai-chat-retry-btn"
+                  disabled={sendingChat}
+                  onClick={handleRetryLastPrompt}
+                  className="dz-focus inline-flex min-h-[32px] items-center gap-1.5 rounded-xl border border-[var(--dz-danger)]/40 bg-[var(--dz-surface)] px-3 py-1 text-xs font-semibold text-[var(--dz-danger)] hover:bg-[var(--dz-surface-subtle)] disabled:opacity-60"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{t.assistantRetryBtn}</span>
+                </button>
+              )}
             </div>
           )}
 
@@ -672,7 +803,7 @@ export function AssistantAndMusicView({
         {/* RIGHT COLUMN: Personal Music & Melody Studio */}
         <div
           data-testid="personal-music-studio"
-          className="flex min-w-0 flex-col rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-4 shadow-[var(--dz-shadow-sm)] sm:p-6 lg:col-span-5"
+          className="flex min-w-0 flex-col rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-4 shadow-[var(--dz-shadow-sm)] sm:p-6 lg:col-span-5"
         >
           <div className="flex items-start justify-between gap-3 border-b border-[var(--dz-border)] pb-4">
             <div className="min-w-0 flex items-center gap-3">

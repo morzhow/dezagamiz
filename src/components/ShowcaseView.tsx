@@ -22,7 +22,6 @@ import {
   Timer,
 } from 'lucide-react';
 import attendantImg from '../assets/images/attendant_portrait_uzbek_1794645014116.jpg';
-import appIconImg from '../assets/images/dezagamiz_app_icon_1794730513342.jpg';
 import heroStationImg from '../assets/images/hero_station_uzbekistan_1794645013755.jpg';
 import cockpitImg from '../assets/images/incarcockpit_refuel_1794645014653.jpg';
 import { useI18n } from '../lib/i18n';
@@ -32,6 +31,7 @@ import {
   getShowcaseContent,
 } from '../lib/showcaseData';
 import type { AppView } from '../types/dezagamiz';
+import { AppIcon } from './AppIcon';
 import { BrandLogo } from './BrandLogo';
 import { LanguageSelector } from './LanguageSelector';
 import { ThemeToggle } from './ThemeToggle';
@@ -47,7 +47,7 @@ interface ShowcaseViewProps {
   onOpenSecretAdmin?: () => void;
 }
 
-const SLIDE_IMAGES = [heroStationImg, cockpitImg, appIconImg, attendantImg, heroStationImg] as const;
+const SLIDE_IMAGES = [heroStationImg, cockpitImg, heroStationImg, attendantImg, heroStationImg] as const;
 
 function formatStopwatch(totalSec: number): string {
   const safe = Math.max(0, Math.floor(totalSec));
@@ -63,7 +63,7 @@ export function ShowcaseView({
   onBackToGate,
   onOpenSecretAdmin,
 }: ShowcaseViewProps) {
-  const { t, lang, formatMoney } = useI18n();
+  const { t, lang, formatMoney, fuelShortLabel } = useI18n();
   const content = useMemo(() => getShowcaseContent(lang), [lang]);
 
   const logoTapCountRef = useRef(0);
@@ -261,7 +261,7 @@ export function ShowcaseView({
 
       <div className={isAuthenticatedDemo ? 'space-y-6' : 'mx-auto max-w-7xl space-y-6 px-4 pt-6 sm:px-8 sm:pt-8'}>
         {/* Top Stage Control Bar */}
-        <section className="rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-5 shadow-[var(--dz-shadow-sm)] sm:p-6">
+        <section className="rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-5 shadow-[var(--dz-shadow-sm)] sm:p-6">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div className="space-y-1">
               {isAuthenticatedDemo && (
@@ -376,7 +376,7 @@ export function ShowcaseView({
                   onClick={() => setActiveTab(tab.id)}
                   className={`dz-focus inline-flex min-h-[40px] items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-all whitespace-nowrap ${
                     selected
-                      ? 'dz-dark-active-glow border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white shadow-sm'
+                      ? 'border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white shadow-sm'
                       : 'border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] text-[var(--dz-ink-secondary)] hover:border-[var(--dz-primary)] hover:text-[var(--dz-ink)]'
                   }`}
                 >
@@ -391,7 +391,7 @@ export function ShowcaseView({
         {/* TAB 1: Interactive Pitch Slides */}
         {activeTab === 'slides' && (
           <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-            <div className="flex flex-col justify-between rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-card)] sm:p-8 lg:col-span-7">
+            <div className="flex flex-col justify-between rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-card)] sm:p-8 lg:col-span-7">
               <div>
                 <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[var(--dz-ink-muted)]">
                   <span className="font-mono-tabular text-[var(--dz-primary)]">
@@ -486,29 +486,45 @@ export function ShowcaseView({
             </div>
 
             {/* Right visual stage card */}
-            <div className="flex flex-col justify-between overflow-hidden rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-primary-deep)] text-white lg:col-span-5">
-              <div className="relative h-72 w-full overflow-hidden bg-[#082452] sm:h-80">
-                <img
-                  src={SLIDE_IMAGES[slideIndex % SLIDE_IMAGES.length] || heroStationImg}
-                  alt={currentSlide.title}
-                  className="h-full w-full object-cover"
-                />
+            <div className="flex flex-col justify-between overflow-hidden rounded-2xl border border-[#27272A] bg-[#18181B] text-white lg:col-span-5">
+              <div className="relative h-72 w-full overflow-hidden bg-[#09090B] sm:h-80">
+                {slideIndex === 2 ? (
+                  <div className="flex h-full w-full flex-col items-center justify-center bg-[#09090B] px-6 pb-14">
+                    <div className="flex items-center gap-4 rounded-2xl border border-[#27272A] bg-[#18181B] px-6 py-5 shadow-lg">
+                      <AppIcon size="xl" />
+                      <div>
+                        <div className="font-display text-3xl font-extrabold tracking-tight text-white">
+                          Veltrix
+                        </div>
+                        <div className="mt-1 text-xs font-semibold text-zinc-400">
+                          {fuelShortLabel('metan')} · {fuelShortLabel('propan')} · {fuelShortLabel('ai92')}/{fuelShortLabel('ai95')}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <img
+                    src={SLIDE_IMAGES[slideIndex % SLIDE_IMAGES.length] || heroStationImg}
+                    alt={currentSlide.title}
+                    className="h-full w-full object-cover"
+                  />
+                )}
                 <div
                   aria-hidden="true"
-                  className="absolute inset-0 bg-gradient-to-t from-[#092C63] via-[#092C63]/35 to-transparent"
+                  className="absolute inset-0 bg-gradient-to-t from-[#18181B] via-[#18181B]/35 to-transparent"
                 />
                 <div className="absolute bottom-5 left-6 right-6">
                   <div className="font-mono-tabular text-3xl font-bold text-white sm:text-4xl">
                     {currentSlide.keyMetricValue}
                   </div>
-                  <div className="mt-1 text-sm font-medium text-blue-100">
+                  <div className="mt-1 text-sm font-medium text-zinc-300">
                     {currentSlide.keyMetricLabel}
                   </div>
                 </div>
               </div>
 
               <div className="space-y-3 p-6">
-                <div className="text-xs font-semibold text-blue-200">
+                <div className="text-xs font-semibold text-zinc-400">
                   {t.showcaseTabSlides}
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -523,8 +539,8 @@ export function ShowcaseView({
                           : ''
                       } ${
                         idx === slideIndex
-                          ? 'border-white bg-white text-[#092C63]'
-                          : 'border-white/20 bg-white/10 text-blue-100 hover:bg-white/15'
+                          ? 'border-white bg-white text-[#0F172A]'
+                          : 'border-[#27272A] bg-[#27272A]/60 text-zinc-300 hover:bg-[#27272A]'
                       }`}
                     >
                       <span className="font-mono-tabular opacity-75">
@@ -542,7 +558,7 @@ export function ShowcaseView({
         {/* TAB 2: Defense against Parents & Jury Questions */}
         {activeTab === 'defense' && (
           <section className="space-y-5">
-            <div className="flex flex-col gap-3 rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-3 rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-5 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex flex-wrap gap-2">
                 {(
                   [
@@ -558,7 +574,7 @@ export function ShowcaseView({
                     onClick={() => setQaFilter(item.id)}
                     className={`dz-focus rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors ${
                       qaFilter === item.id
-                        ? 'border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] text-[var(--dz-primary)]'
+                        ? 'border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] text-[var(--dz-primary)] dark:text-[#60A5FA]'
                         : 'border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] text-[var(--dz-ink-secondary)] hover:text-[var(--dz-ink)]'
                     }`}
                   >
@@ -574,7 +590,7 @@ export function ShowcaseView({
                 }
                 className={`dz-focus inline-flex min-h-[40px] items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-colors ${
                   quizActive
-                    ? 'border border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] text-[var(--dz-primary)]'
+                    ? 'border border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] text-[var(--dz-primary)] dark:text-[#60A5FA]'
                     : 'bg-[var(--dz-primary)] text-white hover:bg-[var(--dz-primary-hover)]'
                 }`}
               >
@@ -584,7 +600,7 @@ export function ShowcaseView({
             </div>
 
             {quizActive && quizQuestion && (
-              <div className="rounded-3xl border border-[var(--dz-primary)] bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-card)]">
+              <div className="rounded-2xl border border-[var(--dz-primary)] bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-card)]">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="text-xs font-bold text-[var(--dz-primary)]">
                     {t.showcaseQuizModeBtn}
@@ -658,10 +674,10 @@ export function ShowcaseView({
               {filteredQa.map((item) => (
                 <article
                   key={item.id}
-                  className="flex flex-col justify-between rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-5 shadow-[var(--dz-shadow-sm)]"
+                  className="flex flex-col justify-between rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-5 shadow-[var(--dz-shadow-sm)]"
                 >
                   <div>
-                    <div className="text-[11px] font-bold text-[var(--dz-primary)]">
+                    <div className="text-[11px] font-bold text-[var(--dz-primary)] dark:text-[#60A5FA]">
                       {item.category === 'parents'
                         ? t.showcaseFilterParents
                         : item.category === 'jury'
@@ -676,7 +692,7 @@ export function ShowcaseView({
                     </p>
                     {!projectorCleanMode && (
                       <div className="mt-3 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] px-3.5 py-2.5 text-xs text-[var(--dz-ink)]">
-                        <span className="font-semibold text-[var(--dz-primary)]">
+                        <span className="font-semibold text-[var(--dz-primary)] dark:text-[#60A5FA]">
                           {t.showcaseSpeakerCueLabel}{' '}
                         </span>
                         {item.speakerTip}
@@ -689,7 +705,7 @@ export function ShowcaseView({
                       type="button"
                       disabled={jumpingTarget !== null}
                       onClick={() => void handleJumpLive(item.proofView)}
-                      className="dz-focus inline-flex items-center gap-1.5 rounded-xl border border-[var(--dz-primary)]/30 bg-[var(--dz-surface-tint)] px-3.5 py-2 text-xs font-semibold text-[var(--dz-primary)] hover:bg-[#DDEAFF] dark:hover:bg-[#1E3B6B]"
+                      className="dz-focus inline-flex items-center gap-1.5 rounded-xl border border-[var(--dz-primary)]/30 bg-[var(--dz-surface-tint)] px-3.5 py-2 text-xs font-semibold text-[var(--dz-primary)] dark:text-[#60A5FA] hover:bg-[var(--dz-primary)]/15"
                     >
                       <span>{item.proofLabel}</span>
                       <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -704,7 +720,7 @@ export function ShowcaseView({
         {/* TAB 3: Family Methane Savings Calculator */}
         {activeTab === 'savings' && (
           <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-            <div className="space-y-5 rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-sm)] lg:col-span-5">
+            <div className="space-y-5 rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-sm)] lg:col-span-5">
               <div>
                 <h2 className="font-display text-xl font-bold text-[var(--dz-ink)]">
                   {t.showcaseSavingsTitle}
@@ -769,7 +785,7 @@ export function ShowcaseView({
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:col-span-7">
-              <div className="rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-5">
+              <div className="rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-5">
                 <div className="text-xs font-semibold text-[var(--dz-ink-muted)]">
                   {t.showcaseOutMonthlySavings}
                 </div>
@@ -778,7 +794,7 @@ export function ShowcaseView({
                 </div>
               </div>
 
-              <div className="rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-5">
+              <div className="rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-5">
                 <div className="text-xs font-semibold text-[var(--dz-ink-muted)]">
                   {t.showcaseOutYearlySavings}
                 </div>
@@ -787,17 +803,17 @@ export function ShowcaseView({
                 </div>
               </div>
 
-              <div className="rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-5">
+              <div className="rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-5">
                 <div className="text-xs font-semibold text-[var(--dz-ink-muted)]">
                   {t.showcaseOutPrimeCashback}
                 </div>
-                <div className="mt-2 font-mono-tabular text-2xl font-bold text-[var(--dz-primary)]">
+                <div className="mt-2 font-mono-tabular text-2xl font-bold text-[var(--dz-primary)] dark:text-[#60A5FA]">
                   {formatMoney(savings.yearlyPrimeCashbackUzs)}
                 </div>
               </div>
 
-              <div className="rounded-3xl border border-[var(--dz-primary)] bg-[var(--dz-primary-deep)] p-5 text-white">
-                <div className="text-xs font-semibold text-blue-200">
+              <div className="rounded-2xl border border-[#27272A] bg-[#18181B] p-5 text-white">
+                <div className="text-xs font-semibold text-zinc-400">
                   {t.showcaseOutTotalBenefit}
                 </div>
                 <div
@@ -808,7 +824,7 @@ export function ShowcaseView({
                 </div>
               </div>
 
-              <div className="rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] p-5">
+              <div className="rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] p-5">
                 <div className="text-xs font-semibold text-[var(--dz-ink-muted)]">
                   {t.showcaseOutCo2Saved}
                 </div>
@@ -817,7 +833,7 @@ export function ShowcaseView({
                 </div>
               </div>
 
-              <div className="rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] p-5">
+              <div className="rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] p-5">
                 <div className="text-xs font-semibold text-[var(--dz-ink-muted)]">
                   {t.showcaseOutTimeSaved}
                 </div>
@@ -833,7 +849,7 @@ export function ShowcaseView({
         {activeTab === 'monetization' && (
           <section className="space-y-6">
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-              <div className="space-y-5 rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-sm)] lg:col-span-5">
+              <div className="space-y-5 rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-sm)] lg:col-span-5">
                 <div>
                   <h2 className="font-display text-xl font-bold text-[var(--dz-ink)]">
                     {t.showcaseMonetizeTitle}
@@ -887,7 +903,7 @@ export function ShowcaseView({
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:col-span-7">
-                <div className="rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-5">
+                <div className="rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-5">
                   <div className="text-xs font-semibold text-[var(--dz-ink-muted)]">
                     {t.showcaseOutSubIncome}
                   </div>
@@ -896,7 +912,7 @@ export function ShowcaseView({
                   </div>
                 </div>
 
-                <div className="rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-5">
+                <div className="rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-5">
                   <div className="text-xs font-semibold text-[var(--dz-ink-muted)]">
                     {t.showcaseOutFeeIncome} ({monetization.monthlyOrders} {t.showcaseOutMonthlyOrders.toLowerCase()})
                   </div>
@@ -905,7 +921,7 @@ export function ShowcaseView({
                   </div>
                 </div>
 
-                <div className="rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-5">
+                <div className="rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-5">
                   <div className="text-xs font-semibold text-[var(--dz-ink-muted)]">
                     {t.showcaseOutAdIncome}
                   </div>
@@ -914,8 +930,8 @@ export function ShowcaseView({
                   </div>
                 </div>
 
-                <div className="rounded-3xl border border-[var(--dz-primary)] bg-[var(--dz-primary-deep)] p-5 text-white">
-                  <div className="text-xs font-semibold text-blue-200">
+                <div className="rounded-2xl border border-[#27272A] bg-[#18181B] p-5 text-white">
+                  <div className="text-xs font-semibold text-zinc-400">
                     {t.showcaseOutMonthlyRevenue}
                   </div>
                   <div
@@ -924,7 +940,7 @@ export function ShowcaseView({
                   >
                     {formatMoney(monetization.monthlyTotalUzs)}
                   </div>
-                  <div className="mt-1 text-xs text-blue-200">
+                  <div className="mt-1 text-xs text-zinc-400">
                     {t.showcaseOutYearlyRevenue}:{' '}
                     <span className="font-mono-tabular font-semibold text-white">
                       {formatMoney(monetization.yearlyTotalUzs)}
@@ -938,9 +954,9 @@ export function ShowcaseView({
               {content.monetizationPaths.map((path) => (
                 <article
                   key={path.id}
-                  className="rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-5 shadow-[var(--dz-shadow-sm)]"
+                  className="rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-5 shadow-[var(--dz-shadow-sm)]"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[var(--dz-primary)]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[var(--dz-primary)] dark:text-[#60A5FA]">
                     <span>{path.effortLabel}</span>
                     <span className="font-mono-tabular">{path.potentialLabel}</span>
                   </div>
@@ -958,7 +974,7 @@ export function ShowcaseView({
 
         {/* TAB 5: Stage Demo Checklist */}
         {activeTab === 'checklist' && (
-          <section className="rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-sm)]">
+          <section className="rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-sm)]">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--dz-border)] pb-4">
               <div>
                 <h2 className="font-display text-xl font-bold text-[var(--dz-ink)]">

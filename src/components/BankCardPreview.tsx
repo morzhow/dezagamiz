@@ -26,25 +26,12 @@ export function BankCardPreview({
 
   return (
     <div
-      className={`relative overflow-hidden rounded-2xl text-white shadow-lg ${
+      className={`relative overflow-hidden rounded-2xl border border-[#27272A] bg-[#18181B] text-white shadow-[var(--dz-shadow-card)] ${
         compact ? 'p-5' : 'p-6'
       }`}
-      style={{
-        background:
-          'linear-gradient(135deg, #092C63 0%, #0B57D0 58%, #1A73E8 100%)',
-      }}
     >
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full border border-white/15 bg-white/5"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -bottom-16 right-8 h-36 w-36 rounded-full border border-white/10 bg-white/5"
-      />
-
-      <div className="relative flex items-center justify-between gap-4">
-        <span className="text-xs font-medium tracking-wide text-blue-100">
+      <div className="flex items-center justify-between gap-4">
+        <span className="text-xs font-medium tracking-wide text-zinc-400">
           {t.cardPreviewLabel}
         </span>
         <span className="font-display text-base font-bold tracking-tight text-white">
@@ -53,7 +40,7 @@ export function BankCardPreview({
       </div>
 
       <div
-        className={`relative font-mono-tabular text-xl sm:text-2xl font-semibold tracking-wider text-white ${
+        className={`font-mono-tabular text-xl sm:text-2xl font-semibold tracking-wider text-white ${
           compact ? 'mt-4' : 'mt-7'
         }`}
       >
@@ -61,12 +48,12 @@ export function BankCardPreview({
       </div>
 
       <div
-        className={`relative flex items-end justify-between gap-4 ${
+        className={`flex items-end justify-between gap-4 ${
           compact ? 'mt-4' : 'mt-7'
         }`}
       >
         <div className="min-w-0">
-          <div className="text-[11px] text-blue-100/80">{t.cardHolderLabel}</div>
+          <div className="text-[11px] text-zinc-400">{t.cardHolderLabel}</div>
           <div className="mt-0.5 truncate font-mono-tabular text-sm font-medium uppercase text-white">
             {holderName.trim()
               ? localizePersonName(holderName)
@@ -74,7 +61,7 @@ export function BankCardPreview({
           </div>
         </div>
         <div className="shrink-0 text-right">
-          <div className="text-[11px] text-blue-100/80">{t.cardPreviewExpiryLabel}</div>
+          <div className="text-[11px] text-zinc-400">{t.cardPreviewExpiryLabel}</div>
           <div className="mt-0.5 font-mono-tabular text-sm font-medium text-white">
             {expiry.trim() || t.cardExpiryLabel}
           </div>

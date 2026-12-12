@@ -23,45 +23,41 @@ interface DezagamizPersonalCardVisualProps {
 const STYLE_CONFIG: Record<
   PersonalCardStyle,
   {
-    background: string;
+    surfaceClass: string;
     border: string;
     primaryText: string;
     mutedText: string;
     chipBg: string;
     chipBorder: string;
-    ringStroke: string;
     buttonBg: string;
   }
 > = {
   cobalt: {
-    background: 'linear-gradient(135deg, #092C63 0%, #0B57D0 58%, #1E88E5 100%)',
-    border: 'border-[#0B57D0]/30',
+    surfaceClass: 'bg-[#2563EB]',
+    border: 'border-[#1D4ED8]',
     primaryText: 'text-white',
-    mutedText: 'text-blue-100/85',
-    chipBg: 'bg-gradient-to-br from-[#F7E7B4] via-[#E5C773] to-[#C89F42]',
-    chipBorder: 'border-[#FBEEC8]/50',
-    ringStroke: 'rgba(255, 255, 255, 0.14)',
+    mutedText: 'text-blue-100',
+    chipBg: 'bg-[#EAB308]',
+    chipBorder: 'border-amber-200/50',
     buttonBg: 'bg-white/15 hover:bg-white/25 text-white',
   },
   arctic: {
-    background: 'linear-gradient(135deg, #FFFFFF 0%, #EEF4FD 58%, #D9E8FC 100%)',
-    border: 'border-[#BFD6FA]',
-    primaryText: 'text-[#092C63]',
-    mutedText: 'text-[#3F5F94]',
-    chipBg: 'bg-gradient-to-br from-[#D8E5F8] via-[#B4CCF2] to-[#7AA5EA]',
-    chipBorder: 'border-[#0B57D0]/25',
-    ringStroke: 'rgba(11, 87, 208, 0.12)',
-    buttonBg: 'bg-[#0B57D0]/10 hover:bg-[#0B57D0]/18 text-[#092C63]',
+    surfaceClass: 'bg-[#FFFFFF]',
+    border: 'border-[#E2E8F0]',
+    primaryText: 'text-[#0F172A]',
+    mutedText: 'text-[#64748B]',
+    chipBg: 'bg-[#E2E8F0]',
+    chipBorder: 'border-[#CBD5E1]',
+    buttonBg: 'bg-[#F1F5F9] hover:bg-[#E2E8F0] text-[#0F172A]',
   },
   night: {
-    background: 'linear-gradient(135deg, #051633 0%, #092C63 55%, #0F408E 100%)',
-    border: 'border-[#1E4F9E]',
-    primaryText: 'text-white',
-    mutedText: 'text-sky-200/80',
-    chipBg: 'bg-gradient-to-br from-[#E2E8F0] via-[#CBD5E1] to-[#94A3B8]',
-    chipBorder: 'border-white/30',
-    ringStroke: 'rgba(125, 211, 252, 0.16)',
-    buttonBg: 'bg-white/12 hover:bg-white/22 text-white',
+    surfaceClass: 'bg-[#18181B]',
+    border: 'border-[#27272A]',
+    primaryText: 'text-[#FAFAFA]',
+    mutedText: 'text-[#A1A1AA]',
+    chipBg: 'bg-[#D4D4D8]',
+    chipBorder: 'border-white/20',
+    buttonBg: 'bg-white/10 hover:bg-white/20 text-white',
   },
 };
 
@@ -98,59 +94,25 @@ export function DezagamizPersonalCardVisual({
       data-testid="dezagamiz-personal-card-visual"
       data-card-style={style}
       data-card-tier={tier}
-      className={`relative overflow-hidden rounded-3xl border shadow-[0_18px_40px_-14px_rgba(9,44,99,0.28)] transition-all duration-300 ${theme.border} ${theme.primaryText} ${
+      className={`relative overflow-hidden rounded-2xl border shadow-[var(--dz-shadow-card)] transition-colors duration-200 ${theme.surfaceClass} ${theme.border} ${theme.primaryText} ${
         compact ? 'p-5' : 'p-6'
       }`}
-      style={{ background: theme.background }}
     >
-      {/* Signature dezagamiz geometric arc motif */}
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 420 260"
-        className="pointer-events-none absolute inset-0 h-full w-full"
-        preserveAspectRatio="none"
-      >
-        <circle
-          cx="355"
-          cy="40"
-          r="110"
-          fill="none"
-          stroke={theme.ringStroke}
-          strokeWidth="1.25"
-        />
-        <circle
-          cx="355"
-          cy="40"
-          r="155"
-          fill="none"
-          stroke={theme.ringStroke}
-          strokeWidth="1"
-        />
-        <circle
-          cx="45"
-          cy="245"
-          r="95"
-          fill="none"
-          stroke={theme.ringStroke}
-          strokeWidth="1"
-        />
-      </svg>
-
       {/* Frozen overlay tint */}
       {isFrozen && (
         <div
           aria-hidden="true"
-          className="dz-modal-backdrop pointer-events-none absolute inset-0 bg-[#051633]/35 backdrop-blur-[1px]"
+          className="dz-modal-backdrop pointer-events-none absolute inset-0 bg-black/45 backdrop-blur-[1px]"
         />
       )}
 
       {/* Card header: Logo + Tier & Cashback */}
       <div className="relative flex items-start justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <AppIcon size="sm" className="ring-1 ring-white/25" />
+          <AppIcon size="sm" className={style === 'arctic' ? 'ring-1 ring-[#E2E8F0]' : 'ring-1 ring-white/25'} />
           <div>
             <div className="font-display text-base font-extrabold tracking-tight leading-none">
-              dezagamiz
+              Veltrix
             </div>
             <div className={`mt-0.5 text-[11px] font-medium ${theme.mutedText}`}>
               {tierLabel} · {t.personalCardCashbackLabel} {cashbackPct}%
@@ -160,7 +122,7 @@ export function DezagamizPersonalCardVisual({
 
         <div className="flex items-center gap-2">
           {isFrozen && (
-            <span className="dz-panel-enter inline-flex items-center gap-1 rounded-lg bg-[#051633]/80 px-2 py-1 text-[11px] font-bold text-white">
+            <span className="dz-panel-enter inline-flex items-center gap-1 rounded-lg bg-[#18181B]/90 px-2 py-1 text-[11px] font-bold text-white">
               <Lock className="dz-icon-pop h-3 w-3" aria-hidden="true" />
               {t.personalCardFrozenBadge}
             </span>

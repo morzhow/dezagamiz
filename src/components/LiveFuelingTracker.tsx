@@ -12,8 +12,10 @@ import {
   UserRoundCheck,
 } from 'lucide-react';
 import { advanceFuelOrder, rateFuelOrder } from '../api/client';
+import { displayCardNetwork } from '../lib/dezagamiz';
 import { useI18n } from '../lib/i18n';
 import type { FuelOrder, OrderStage, SessionPayload } from '../types/dezagamiz';
+import { FiscalReceiptCard } from './FiscalReceiptCard';
 
 interface LiveFuelingTrackerProps {
   order: FuelOrder;
@@ -43,6 +45,8 @@ export function LiveFuelingTracker({
   const [liveVolume, setLiveVolume] = useState(order.dispensedVolume);
   const [countdown, setCountdown] = useState(order.etaSeconds || 4);
 
+  const isMethaneOrder = order.fuelCode === 'metan';
+
   const stageSteps: {
     id: OrderStage;
     title: string;
@@ -51,7 +55,7 @@ export function LiveFuelingTracker({
     {
       id: 'paid',
       title: t.trackerStage1Title,
-      subtitle: t.trackerStage1Sub,
+      subtitle: isMethaneOrder ? t.trackerMetanPaidStatus : t.trackerStage1Sub,
     },
     {
       id: 'attendant_approaching',
@@ -61,7 +65,7 @@ export function LiveFuelingTracker({
     {
       id: 'fueling',
       title: t.trackerStage3Title,
-      subtitle: t.trackerStage3Sub,
+      subtitle: isMethaneOrder ? t.trackerMetanFuelingSub : t.trackerStage3Sub,
     },
     {
       id: 'completed',
@@ -75,27 +79,44 @@ export function LiveFuelingTracker({
   const localizedUnit = fuelUnit(order.fuelCode);
   const pressure = fuelPressure(order.fuelCode);
 
-  // Smooth live dispenser animation while fueling
+  // Smooth real-time 0 -> target dispenser animation while fueling
   useEffect(() => {
     if (order.stage === 'fueling') {
-      setLiveVolume(Math.max(order.dispensedVolume, order.targetVolume * 0.15));
-      const tick = window.setInterval(() => {
-        setLiveVolume((prev) => {
-          const step = order.targetVolume / 18;
-          const next = prev + step;
-          return next >= order.targetVolume
-            ? order.targetVolume
-            : Math.round(next * 100) / 100;
-        });
-      }, 220);
-      return () => window.clearInterval(tick);
+      const target = Math.max(0, order.targetVolume);
+      const prefersReduced =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (prefersReduced || target === 0) {
+        setLiveVolume(target);
+        return;
+      }
+
+      setLiveVolume(0);
+      const durationMs = 3800;
+      const startTs = performance.now();
+      let rafId = 0;
+
+      const step = (now: number) => {
+        const elapsed = now - startTs;
+        const tNorm = Math.min(1, elapsed / durationMs);
+        // Smooth ease-out-cubic ramp
+        const eased = 1 - Math.pow(1 - tNorm, 2.2);
+        const current = Math.round(target * eased * 100) / 100;
+        setLiveVolume(tNorm >= 1 ? target : current);
+        if (tNorm < 1) {
+          rafId = window.requestAnimationFrame(step);
+        }
+      };
+
+      rafId = window.requestAnimationFrame(step);
+      return () => window.cancelAnimationFrame(rafId);
     }
     if (order.stage === 'completed') {
       setLiveVolume(order.targetVolume);
     } else {
       setLiveVolume(0);
     }
-  }, [order.stage, order.targetVolume, order.dispensedVolume]);
+  }, [order.id, order.stage, order.targetVolume]);
 
   // Countdown while attendant is approaching
   useEffect(() => {
@@ -170,7 +191,18 @@ export function LiveFuelingTracker({
   const currentChargedUzs =
     order.stage === 'completed'
       ? order.amountUzs
-      : Math.min(order.amountUzs, Math.round(liveVolume * order.pricePerUnit));
+      : order.stage === 'fueling'
+        ? Math.min(order.amountUzs, Math.round(liveVolume * order.pricePerUnit))
+        : 0;
+
+  const simulatedFlowRatePerMin =
+    order.stage === 'fueling'
+      ? order.fuelCode === 'metan'
+        ? 18.4
+        : order.fuelCode === 'propan'
+          ? 24.5
+          : 34.0
+      : 0;
 
   return (
     <div
@@ -179,7 +211,55 @@ export function LiveFuelingTracker({
       className="dz-section-enter grid grid-cols-1 gap-6 lg:grid-cols-12"
     >
       {/* Main live dispenser & status column */}
-      <section className="rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-card)] sm:p-8 lg:col-span-8">
+      <section className="rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-card)] sm:p-8 lg:col-span-8">
+        <ol
+          data-testid="fueling-journey-stepper"
+          className="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-4"
+        >
+          {[
+            { num: '01', label: t.fuelJourneyStep1, state: 'done' as const },
+            { num: '02', label: t.fuelJourneyStep2, state: 'done' as const },
+            {
+              num: '03',
+              label: t.fuelJourneyStep3,
+              state: order.stage === 'completed' ? ('done' as const) : ('active' as const),
+            },
+            {
+              num: '04',
+              label: t.fuelJourneyStep4,
+              state: order.stage === 'completed' ? ('done' as const) : ('pending' as const),
+            },
+          ].map((step) => (
+            <li
+              key={step.num}
+              className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs transition-colors ${
+                step.state === 'done'
+                  ? 'border-[var(--dz-success)]/45 bg-[var(--dz-success-bg)]/65 text-[var(--dz-ink)]'
+                  : step.state === 'active'
+                    ? 'border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] text-[var(--dz-ink)]'
+                    : 'border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] text-[var(--dz-ink-muted)]'
+              }`}
+            >
+              <span
+                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md font-mono-tabular text-[10px] font-bold ${
+                  step.state === 'done'
+                    ? 'bg-[var(--dz-success)] text-white'
+                    : step.state === 'active'
+                      ? 'bg-[var(--dz-primary)] text-white'
+                      : 'bg-[var(--dz-surface)] text-[var(--dz-ink-muted)]'
+                }`}
+              >
+                {step.state === 'done' ? (
+                  <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                ) : (
+                  step.num
+                )}
+              </span>
+              <span className="min-w-0 truncate font-semibold">{step.label}</span>
+            </li>
+          ))}
+        </ol>
+
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--dz-border)] pb-5">
           <div>
             <div className="text-xs font-semibold text-[var(--dz-primary)]">
@@ -195,7 +275,8 @@ export function LiveFuelingTracker({
               {order.stage === 'completed' && t.trackerHeadlineCompleted}
             </h2>
             <p className="mt-1.5 text-sm text-[var(--dz-ink-secondary)]">
-              {order.stage === 'paid' && t.trackerDescPaid}
+              {order.stage === 'paid' &&
+                (isMethaneOrder ? t.trackerMetanPaidStatus : t.trackerDescPaid)}
               {order.stage === 'attendant_approaching' &&
                 `${localizeAttendantName(order.attendant.id, order.attendant.name)} ${t.trackerDescApproachingSuffix} ${localizeCarModel(order.carModel)} (${order.plateNumber}).`}
               {order.stage === 'fueling' &&
@@ -204,13 +285,31 @@ export function LiveFuelingTracker({
             </p>
           </div>
 
-          <div className="text-right font-mono-tabular">
+          <div className="text-left sm:text-right font-mono-tabular">
             <div className="text-xs text-[var(--dz-ink-muted)]">{t.receiptBtn}</div>
             <div className="text-sm font-bold text-[var(--dz-ink)]">
               {order.receiptCode}
             </div>
           </div>
         </div>
+
+        {isMethaneOrder && order.stage !== 'completed' && (
+          <div
+            role="status"
+            data-testid="metan-live-exit-status"
+            className="dz-feedback-enter mt-5 flex items-start gap-3 rounded-2xl border border-amber-400/80 dark:border-amber-600/80 bg-amber-50 dark:bg-amber-950/60 px-4 py-3.5 text-sm font-bold text-amber-950 dark:text-amber-100"
+          >
+            <AlertTriangle
+              className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400"
+              aria-hidden="true"
+            />
+            <span>
+              {order.stage === 'fueling'
+                ? t.trackerMetanFuelingSub
+                : t.trackerMetanPaidStatus}
+            </span>
+          </div>
+        )}
 
         {/* 4-step visual timeline */}
         <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-4">
@@ -220,11 +319,11 @@ export function LiveFuelingTracker({
             return (
               <div
                 key={step.id}
-                className={`rounded-2xl border p-3.5 transition-all duration-300 ${
+                className={`rounded-xl border p-4 transition-colors duration-200 ${
                   isCurrent
-                    ? 'scale-[1.01] border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] shadow-sm'
+                    ? 'border-[var(--dz-primary)] bg-[var(--dz-surface-tint)]'
                     : isDone
-                      ? 'border-[#BCE3D3] dark:border-[#1E6B50] bg-[var(--dz-success-bg)]'
+                      ? 'border-[var(--dz-success)]/35 bg-[var(--dz-success-bg)]'
                       : 'border-[var(--dz-border)] bg-[var(--dz-bg)]'
                 }`}
               >
@@ -257,57 +356,66 @@ export function LiveFuelingTracker({
           })}
         </div>
 
-        {/* Digital Blue & White Gas Dispenser Console */}
-        <div
-          className="mt-6 rounded-2xl p-6 text-white"
-          style={{
-            background:
-              'linear-gradient(135deg, #092C63 0%, #0B57D0 75%, #1665DB 100%)',
-          }}
-        >
+        {/* Digital Minimalist Dispenser Console */}
+        <div className="mt-6 rounded-2xl border border-[#27272A] bg-[#18181B] dark:bg-[#09090B] p-6 text-white">
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-2.5 text-xs font-semibold text-blue-100">
-              <Gauge className="h-4 w-4 text-white" aria-hidden="true" />
+            <div className="flex items-center gap-2.5 text-xs font-semibold text-zinc-300">
+              <Gauge className="h-4 w-4 text-[#60A5FA]" aria-hidden="true" />
               <span>
                 {t.bayShortLabel}
                 {order.bayNumber} · {localizedFuelName}
                 {pressure ? ` · ${pressure}` : ''}
               </span>
             </div>
-            <div className="font-mono-tabular text-xs text-blue-100">
+            <div className="font-mono-tabular text-xs text-zinc-400">
               {t.trackerTariffLabel}: {formatMoney(order.pricePerUnit)} / {localizedUnit}
             </div>
           </div>
 
-          <div className="mt-5 grid grid-cols-1 gap-6 sm:grid-cols-3">
+          <div className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-3">
             <div>
-              <div className="text-xs text-blue-200">{t.trackerVolumeFilledLabel}</div>
+              <div className="text-xs text-zinc-400">{t.trackerVolumeFilledLabel}</div>
               <div
                 data-testid="dispensed-volume"
                 className="mt-1 font-mono-tabular text-3xl font-bold text-white"
               >
                 {liveVolume.toFixed(2)} {localizedUnit}
               </div>
-              <div className="mt-1 font-mono-tabular text-xs text-blue-200">
+              <div className="mt-1 font-mono-tabular text-xs text-zinc-400">
                 {t.trackerGoalLabel}: {order.targetVolume.toFixed(2)} {localizedUnit}
               </div>
             </div>
 
             <div>
-              <div className="text-xs text-blue-200">{t.trackerPaidFromCardLabel}</div>
-              <div className="mt-1 font-mono-tabular text-3xl font-bold text-white">
+              <div className="text-xs text-zinc-400">{t.trackerPaidFromCardLabel}</div>
+              <div
+                data-testid="live-charged-amount"
+                className="mt-1 font-mono-tabular text-3xl font-bold text-white"
+              >
                 {formatMoney(
-                  order.stage === 'fueling' ? currentChargedUzs : order.amountUzs,
+                  order.stage === 'fueling' || order.stage === 'completed'
+                    ? currentChargedUzs
+                    : order.amountUzs,
                 )}
               </div>
-              <div className="mt-1 font-mono-tabular text-xs text-blue-200">
-                {order.cardNetwork} · {order.cardMasked}
+              <div className="mt-1 font-mono-tabular text-xs text-zinc-400">
+                {displayCardNetwork(order.cardNetwork)} · {order.cardMasked}
               </div>
             </div>
 
             <div className="flex flex-col justify-between">
-              <div className="text-xs text-blue-200">{t.trackerStatusLabel}</div>
-              <div className="mt-1 font-display text-lg font-bold text-white">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs text-zinc-400">{t.trackerStatusLabel}</span>
+                {order.stage === 'fueling' && (
+                  <span
+                    data-testid="live-flow-rate"
+                    className="rounded-md bg-zinc-800 px-2 py-0.5 font-mono-tabular text-[11px] font-semibold text-white"
+                  >
+                    {simulatedFlowRatePerMin.toFixed(1)} {localizedUnit}/{t.unitMinShort}
+                  </span>
+                )}
+              </div>
+              <div className="mt-1 text-lg font-bold text-white">
                 {order.stage === 'paid' && t.trackerStatusPaid}
                 {order.stage === 'attendant_approaching' &&
                   `${t.trackerStatusEtaPrefix}${countdown} ${t.trackerStatusEtaSec}`}
@@ -315,9 +423,12 @@ export function LiveFuelingTracker({
                   `${t.trackerStatusFuelingPrefix} · ${progressPct}%`}
                 {order.stage === 'completed' && t.trackerStatusDone}
               </div>
-              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/20">
+              <div
+                data-testid="live-progress-bar"
+                className="mt-2 h-2 w-full overflow-hidden rounded-full bg-zinc-800"
+              >
                 <div
-                  className="h-full rounded-full bg-white transition-all duration-300"
+                  className="h-full rounded-full bg-[#2563EB] transition-[width] duration-150 ease-out"
                   style={{
                     width: `${
                       order.stage === 'paid'
@@ -329,6 +440,12 @@ export function LiveFuelingTracker({
                   }}
                 />
               </div>
+              {order.stage === 'fueling' && (
+                <div className="mt-1.5 flex items-center gap-1.5 text-[11px] font-medium text-zinc-300">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#16A34A] animate-pulse" />
+                  <span>{t.trackerDispensingLive}</span>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -371,7 +488,7 @@ export function LiveFuelingTracker({
                 type="button"
                 disabled={busy}
                 onClick={handleManualAdvance}
-                className="dz-focus inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] px-5 py-2.5 text-sm font-semibold text-[var(--dz-primary)] transition-colors hover:bg-[#D8E7FE] dark:hover:bg-[#1E3B6B] disabled:opacity-60"
+                className="dz-focus inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] px-5 py-2.5 text-sm font-semibold text-[var(--dz-primary)] dark:text-[#60A5FA] transition-colors hover:bg-[var(--dz-surface-subtle)] disabled:opacity-60"
               >
                 <span>
                   {order.stage === 'paid' && t.trackerBtnAtCar}
@@ -395,9 +512,9 @@ export function LiveFuelingTracker({
                         type="button"
                         aria-label={`${t.trackerRateAriaPrefix} ${star} / 5`}
                         onClick={() => handleRate(star)}
-                        className={`dz-focus flex h-10 w-10 items-center justify-center rounded-xl border transition-all duration-200 hover:scale-110 ${
+                        className={`dz-focus flex h-10 w-10 items-center justify-center rounded-xl border transition-colors duration-150 ${
                           active
-                            ? 'dz-dark-active-glow border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white'
+                            ? 'border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white'
                             : 'border-[var(--dz-border)] bg-[var(--dz-surface)] text-[var(--dz-ink-muted)] hover:border-[var(--dz-primary)]'
                         }`}
                       >
@@ -415,19 +532,25 @@ export function LiveFuelingTracker({
               <button
                 type="button"
                 onClick={onStartNewOrder}
-                className="dz-focus dz-dark-active-glow group inline-flex h-12 items-center gap-2 rounded-xl bg-[var(--dz-primary)] px-6 text-sm font-semibold text-white transition-colors hover:bg-[var(--dz-primary-hover)]"
+                className="dz-focus group inline-flex h-12 items-center gap-2 rounded-xl bg-[var(--dz-primary)] px-6 text-sm font-semibold text-white transition-colors hover:bg-[var(--dz-primary-hover)]"
               >
-                <Fuel className="h-4 w-4 transition-transform duration-150 group-hover:scale-110" aria-hidden="true" />
+                <Fuel className="h-4 w-4" aria-hidden="true" />
                 <span>{t.trackerNewOrderBtn}</span>
               </button>
             </div>
           )}
         </div>
+
+        {order.stage === 'completed' && (
+          <div className="dz-panel-enter mt-6">
+            <FiscalReceiptCard order={order} compact />
+          </div>
+        )}
       </section>
 
       {/* Right column: Attendant & Vehicle Identification Card */}
       <aside className="flex flex-col gap-6 lg:col-span-4">
-        <div className="rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-sm)]">
+        <div className="rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-sm)]">
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-display text-base font-bold text-[var(--dz-ink)]">
               {t.trackerAttendantCardTitle}
@@ -438,8 +561,8 @@ export function LiveFuelingTracker({
           </div>
 
           <div className="mt-4 flex items-center gap-4">
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-[var(--dz-primary)] text-white">
-              <UserRoundCheck className="h-8 w-8" aria-hidden="true" />
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-[var(--dz-primary)] text-white">
+              <UserRoundCheck className="h-7 w-7" aria-hidden="true" />
             </div>
             <div className="min-w-0">
               <div className="truncate text-base font-bold text-[var(--dz-ink)]">
@@ -455,7 +578,7 @@ export function LiveFuelingTracker({
             </div>
           </div>
 
-          <div className="mt-5 rounded-2xl bg-[var(--dz-surface-subtle)] p-4 text-xs leading-relaxed text-[var(--dz-ink-secondary)]">
+          <div className="mt-5 rounded-xl bg-[var(--dz-surface-subtle)] p-4 text-xs leading-relaxed text-[var(--dz-ink-secondary)]">
             <div className="flex items-center gap-2 font-semibold text-[var(--dz-ink)]">
               <Footprints className="h-4 w-4 text-[var(--dz-primary)]" aria-hidden="true" />
               <span>
@@ -475,7 +598,7 @@ export function LiveFuelingTracker({
           </div>
         </div>
 
-        <div className="rounded-3xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-sm)]">
+        <div className="rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-sm)]">
           <div className="flex items-center gap-2 text-sm font-bold text-[var(--dz-ink)]">
             <Receipt className="h-4 w-4 text-[var(--dz-primary)]" aria-hidden="true" />
             <span>{t.trackerPaymentDetailsTitle}</span>
@@ -502,7 +625,7 @@ export function LiveFuelingTracker({
             <div className="flex items-center justify-between gap-4">
               <dt className="text-[var(--dz-ink-secondary)]">{t.trackerDetailCard}</dt>
               <dd className="font-mono-tabular font-medium text-[var(--dz-ink)]">
-                {order.cardNetwork} ·••• {order.cardMasked.slice(-4)}
+                {displayCardNetwork(order.cardNetwork)} ·••• {order.cardMasked.slice(-4)}
               </dd>
             </div>
             {order.cashbackUzs && order.cashbackUzs > 0 ? (
