@@ -26,13 +26,14 @@ import { PegmanIcon } from './PegmanControl';
 import { geocodeAddressQuery } from '../api/client';
 import {
   buildGoogleMapsDirectionsUrl,
+  calculateFuelVolume,
   compareBestVsBusyNearest,
   detectClosestCity,
   estimateDriveTimeMinutes,
   filterStationsByCity,
-  filterStationsByQuery,
-  findNearestStationForFuel,
   formatCoordinates,
+  formatDistanceShort,
+  formatExactClockTime,
   formatLocationAge,
   formatRouteDuration,
   formatSpeedKmh,
@@ -42,21 +43,29 @@ import {
   loadFavoriteStationIds,
   rankStationsWithMode,
   saveFavoriteStationIds,
+  searchAndRankStations,
   STATION_CITIES,
   toggleFavoriteStationId,
+  UZBEKISTAN_CITY_CENTERS,
 } from '../lib/dezagamiz';
 import { useI18n } from '../lib/i18n';
 import type {
   FuelCode,
   FuelStation,
   GeoPermissionState,
+  GpsErrorCode,
   LatLngPoint,
   LocationSourceMode,
+  MarketPricingMode,
+  NearbyPlaceCategory,
+  NearbyPlaceItem,
   StationCity,
   StationCityFilter,
   StationSortMode,
 } from '../types/dezagamiz';
+import { MarketLiveIndicator, PriceDeltaTag } from './PriceDeltaTag';
 import {
+  NearbyPlacesPanel,
   StationsMapView,
   type ComputedRouteInfo,
 } from './StationsMapView';
@@ -73,6 +82,7 @@ interface StationsDirectoryProps {
   locatingGps: boolean;
   liveGpsActive: boolean;
   gpsError: string | null;
+  gpsErrorCode?: GpsErrorCode | null;
   onToggleLiveGps: (enable?: boolean) => void;
   onSelectCity: (city: StationCityFilter) => void;
   onClearGpsError: () => void;
@@ -95,6 +105,10 @@ interface StationsDirectoryProps {
   stationsLoading?: boolean;
   stationsError?: string | null;
   onRetryStations?: () => void;
+  marketMode?: MarketPricingMode;
+  lastPriceUpdateAt?: number;
+  cityCenterNonce?: number;
+  stationFocusRequest?: { stationId: string; nonce: number } | null;
 }
 
 const CITY_FILTERS: readonly StationCityFilter[] = ['all', ...STATION_CITIES];
@@ -169,6 +183,7 @@ export function StationsDirectory({
   locatingGps,
   liveGpsActive,
   gpsError,
+  gpsErrorCode = null,
   onToggleLiveGps,
   onSelectCity,
   onClearGpsError,
@@ -181,6 +196,10 @@ export function StationsDirectory({
   stationsLoading = false,
   stationsError = null,
   onRetryStations,
+  marketMode,
+  lastPriceUpdateAt,
+  cityCenterNonce = 0,
+  stationFocusRequest = null,
 }: StationsDirectoryProps) {
   const {
     t,
@@ -218,6 +237,24 @@ export function StationsDirectory({
   );
   const [routeLoading, setRouteLoading] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [centerOnDriverNonce, setCenterOnDriverNonce] = useState(0);
+  const [quickBudgetUzs, setQuickBudgetUzs] = useState<number>(100000);
+  const [nearbySync, setNearbySync] = useState<{
+    places: NearbyPlaceItem[];
+    category: NearbyPlaceCategory;
+    selectedPlaceId: string | null;
+    loading: boolean;
+  }>({
+    places: [],
+    category: 'all',
+    selectedPlaceId: null,
+    loading: false,
+  });
+  const [externalNearbyAction, setExternalNearbyAction] = useState<{
+    category?: NearbyPlaceCategory;
+    place?: NearbyPlaceItem;
+    nonce: number;
+  } | null>(null);
   const manualRouteTargetRef = useRef(false);
   const lastAutoResetKeyRef = useRef('');
 
@@ -247,89 +284,122 @@ export function StationsDirectory({
     [stations, selectedCity],
   );
 
-  const queryFiltered = useMemo(
-    () => filterStationsByQuery(cityFiltered, searchQuery),
-    [cityFiltered, searchQuery],
-  );
+  const localizedTextById = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const st of cityFiltered) {
+      map[st.id] = `${localizeStationName(st.id, st.name)} ${localizeStationAddress(st.id, st.address)} ${localizeCity(st.city)}`;
+    }
+    return map;
+  }, [cityFiltered, localizeStationName, localizeStationAddress, localizeCity]);
 
-  // Rank stations by proximity, Best Nearby, cheapest tariff, or favorites
   const rankedStations = useMemo(
     () =>
       rankStationsWithMode(
         driverLocation,
-        queryFiltered,
+        cityFiltered,
         fuelFilter,
         sortMode,
         carModel,
         favoriteIds,
       ),
-    [driverLocation, queryFiltered, fuelFilter, sortMode, carModel, favoriteIds],
+    [driverLocation, cityFiltered, fuelFilter, sortMode, carModel, favoriteIds],
   );
 
-  const displayedStations = useMemo(() => {
-    return rankedStations.filter((st) => {
-      if (
-        activeQuickFuelTab !== 'all' &&
-        !isFuelEnabledOnStation(st, activeQuickFuelTab)
-      ) {
-        return false;
-      }
-      if (onlyFavorites && !favoriteIds.includes(st.id)) {
-        return false;
-      }
-      if (onlyNoQueue) {
-        const opStatus = st.operationalStatus || 'open';
-        if (opStatus !== 'open' || getEffectiveQueueLevel(st) !== 'low') {
-          return false;
-        }
-      }
-      if (onlyFreeBays) {
-        if (st.operationalStatus === 'maintenance' || st.freeBaysForFuel <= 0) {
-          return false;
-        }
-      }
-      return true;
-    });
-  }, [
-    rankedStations,
-    activeQuickFuelTab,
-    onlyFavorites,
-    favoriteIds,
-    onlyNoQueue,
-    onlyFreeBays,
-  ]);
+  const displayedStations = useMemo(
+    () =>
+      searchAndRankStations({
+        origin: driverLocation,
+        stations: cityFiltered,
+        query: searchQuery,
+        fuelFilter,
+        sortMode,
+        vehicleCarModel: carModel,
+        favoriteStationIds: favoriteIds,
+        onlyNoQueue,
+        onlyFreeBays,
+        onlyFavorites,
+        localizedTextById,
+      }),
+    [
+      driverLocation,
+      cityFiltered,
+      searchQuery,
+      fuelFilter,
+      sortMode,
+      carModel,
+      favoriteIds,
+      onlyNoQueue,
+      onlyFreeBays,
+      onlyFavorites,
+      localizedTextById,
+    ],
+  );
+
+  const hasActiveSearchOrFilter =
+    searchQuery.trim().length > 0 ||
+    fuelFilter !== 'all' ||
+    onlyNoQueue ||
+    onlyFreeBays ||
+    onlyFavorites ||
+    selectedCity !== 'all';
+
+  const hasActiveResultNarrowing =
+    searchQuery.trim().length > 0 ||
+    fuelFilter !== 'all' ||
+    onlyNoQueue ||
+    onlyFreeBays ||
+    onlyFavorites;
+
+  const topMatchedStationIds = useMemo(() => {
+    if (!hasActiveSearchOrFilter) return [];
+    const exactHits = displayedStations
+      .filter((s) => s.searchMatchTier === 'exact')
+      .map((s) => s.id);
+    if (exactHits.length > 0) return exactHits.slice(0, 6);
+    return displayedStations.slice(0, 5).map((s) => s.id);
+  }, [hasActiveSearchOrFilter, displayedStations]);
+
+  const filterFocusKey = useMemo(
+    () =>
+      hasActiveSearchOrFilter
+        ? `${searchQuery.trim().toLowerCase()}|${selectedCity}|${fuelFilter}|${onlyNoQueue}|${onlyFreeBays}|${onlyFavorites}|${sortMode}|${topMatchedStationIds.join(',')}`
+        : '',
+    [
+      hasActiveSearchOrFilter,
+      searchQuery,
+      selectedCity,
+      fuelFilter,
+      onlyNoQueue,
+      onlyFreeBays,
+      onlyFavorites,
+      sortMode,
+      topMatchedStationIds,
+    ],
+  );
 
   const savingsComparison = useMemo(
     () =>
       compareBestVsBusyNearest({
-        stations: rankedStations,
+        stations: displayedStations.length >= 2 ? displayedStations : rankedStations,
         fuelCode: activeQuickFuelTab,
       }),
-    [rankedStations, activeQuickFuelTab],
+    [displayedStations, rankedStations, activeQuickFuelTab],
   );
 
   const recommendedNearest = useMemo(() => {
     if (displayedStations.length === 0) return null;
     return (
-      findNearestStationForFuel(
-        driverLocation,
-        displayedStations,
-        fuelFilter,
-        sortMode,
-        carModel,
+      displayedStations.find(
+        (s) =>
+          (fuelFilter === 'all' || s.supportsSelectedFuel) &&
+          s.operationalStatus !== 'maintenance',
       ) || displayedStations[0]
     );
-  }, [
-    driverLocation,
-    displayedStations,
-    fuelFilter,
-    sortMode,
-    carModel,
-  ]);
+  }, [displayedStations, fuelFilter]);
 
-  // Sync route target to nearest/best station when filter/sort/city/mode changes, while respecting manual picks across live GPS ticks
+  // Sync route target to top-matched / nearest station when query/filter/sort/city/mode changes, while respecting manual picks across live GPS ticks
   useEffect(() => {
-    const autoResetKey = `${activeQuickFuelTab}|${onlyNoQueue}|${onlyFreeBays}|${sortMode}|${selectedCity}|${locationMode}`;
+    const autoResetKey = `${searchQuery.trim().toLowerCase()}|${activeQuickFuelTab}|${onlyNoQueue}|${onlyFreeBays}|${onlyFavorites}|${sortMode}|${selectedCity}|${locationMode}`;
     if (lastAutoResetKeyRef.current !== autoResetKey) {
       lastAutoResetKeyRef.current = autoResetKey;
       manualRouteTargetRef.current = false;
@@ -352,9 +422,11 @@ export function StationsDirectory({
     }
   }, [
     recommendedNearest?.id,
+    searchQuery,
     activeQuickFuelTab,
     onlyNoQueue,
     onlyFreeBays,
+    onlyFavorites,
     sortMode,
     selectedCity,
     locationMode,
@@ -363,6 +435,19 @@ export function StationsDirectory({
     displayedStations,
     routeTargetStationId,
   ]);
+
+  const lastHandledFocusNonceRef = useRef(0);
+  useEffect(() => {
+    if (
+      !stationFocusRequest ||
+      stationFocusRequest.nonce === lastHandledFocusNonceRef.current
+    ) {
+      return;
+    }
+    lastHandledFocusNonceRef.current = stationFocusRequest.nonce;
+    manualRouteTargetRef.current = true;
+    setRouteTargetStationId(stationFocusRequest.stationId);
+  }, [stationFocusRequest]);
 
   const activeTargetStation = useMemo(
     () =>
@@ -385,6 +470,10 @@ export function StationsDirectory({
   function handleToggleGps() {
     setLocationNotice(null);
     onClearGpsError();
+    if (!liveGpsActive) {
+      setSortMode('nearest');
+      setCenterOnDriverNonce((n) => n + 1);
+    }
     onToggleLiveGps();
   }
 
@@ -392,6 +481,15 @@ export function StationsDirectory({
     manualRouteTargetRef.current = false;
     setLocationNotice(null);
     onClearGpsError();
+    if (
+      preset.id === 'tashkent-center' ||
+      preset.id === 'samarkand' ||
+      preset.id === 'bukhara' ||
+      preset.id === 'fergana'
+    ) {
+      onSelectCity(preset.city);
+      return;
+    }
     setPresetBusyId(preset.id);
     try {
       const geo = await geocodeAddressQuery(preset.query);
@@ -434,10 +532,487 @@ export function StationsDirectory({
           ? 'propan'
           : 'ai92';
 
+  const activeTargetLat =
+    activeTargetStation && typeof activeTargetStation.lat === 'number'
+      ? activeTargetStation.lat
+      : activeTargetStation
+        ? UZBEKISTAN_CITY_CENTERS[activeTargetStation.city].lat
+        : null;
+  const activeTargetLng =
+    activeTargetStation && typeof activeTargetStation.lng === 'number'
+      ? activeTargetStation.lng
+      : activeTargetStation
+        ? UZBEKISTAN_CITY_CENTERS[activeTargetStation.city].lng
+        : null;
   const hasValidTargetCoords =
-    activeTargetStation &&
-    typeof activeTargetStation.lat === 'number' &&
-    typeof activeTargetStation.lng === 'number';
+    activeTargetStation !== null &&
+    activeTargetLat !== null &&
+    activeTargetLng !== null;
+
+  const stationsGridSection = (
+    <div data-testid="stations-directory-grid" className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-display text-lg font-bold text-[var(--dz-ink)] sm:text-xl">
+          {hasActiveResultNarrowing
+            ? t.searchMatchedResultsTitle
+            : t.nearestStationsSectionTitle}{' '}
+          ·{' '}
+          <span className="text-[var(--dz-primary)]">
+            {locationMode === 'gps'
+              ? t.nearestFromMyGps
+              : selectedCity === 'all'
+                ? t.allCities
+                : localizeCity(selectedCity)}
+          </span>
+        </h2>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {hasActiveSearchOrFilter && displayedStations.length > 0 && (
+            <button
+              type="button"
+              data-testid="filter-focus-on-map-btn"
+              onClick={() =>
+                mapSectionRef.current?.scrollIntoView({
+                  behavior: 'smooth',
+                  block: 'start',
+                })
+              }
+              className="dz-focus inline-flex items-center gap-1.5 rounded-xl border border-[var(--dz-primary)]/35 bg-[var(--dz-surface-tint)] px-3 py-1 text-xs font-semibold text-[var(--dz-primary)] dark:text-[#60A5FA] transition-colors hover:bg-[var(--dz-primary)]/15"
+            >
+              <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t.filterFocusOnMapBtn}</span>
+            </button>
+          )}
+          <MarketLiveIndicator
+            marketMode={marketMode}
+            lastUpdatedAt={lastPriceUpdateAt}
+            nowMs={nowMs}
+            testId="stations-directory-live-indicator"
+          />
+          <span
+            data-testid="stations-result-count"
+            className="font-mono-tabular text-xs font-semibold text-[var(--dz-ink-muted)]"
+          >
+            {displayedStations.length}
+          </span>
+        </div>
+      </div>
+
+      {stationsLoading && stations.length === 0 ? (
+        <div
+          data-testid="stations-directory-skeleton"
+          className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3"
+        >
+          {[0, 1, 2].map((i) => (
+            <div
+              key={i}
+              className="space-y-3 rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6"
+            >
+              <div className="dz-skeleton h-4 w-32 rounded-lg" />
+              <div className="dz-skeleton h-6 w-48 rounded-lg" />
+              <div className="dz-skeleton h-20 w-full rounded-2xl" />
+            </div>
+          ))}
+        </div>
+      ) : stationsError && stations.length === 0 ? (
+        <div
+          data-testid="stations-directory-error"
+          role="alert"
+          className="rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-8 text-center"
+        >
+          <AlertTriangle className="mx-auto h-7 w-7 text-[var(--dz-warning)]" aria-hidden="true" />
+          <p className="mt-2 text-sm font-semibold text-[var(--dz-ink)]">
+            {stationsError}
+          </p>
+          {onRetryStations && (
+            <button
+              type="button"
+              onClick={onRetryStations}
+              className="dz-focus mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[var(--dz-primary)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--dz-primary-hover)]"
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t.retryBtn}</span>
+            </button>
+          )}
+        </div>
+      ) : displayedStations.length === 0 ? (
+        <div
+          data-testid="stations-empty-state"
+          className="rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-10 text-center"
+        >
+          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--dz-surface-tint)] text-[var(--dz-primary)] dark:text-[#60A5FA]">
+            <Fuel className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <h3 className="mt-3 font-display text-base font-bold text-[var(--dz-ink)]">
+            {searchQuery.trim() || onlyFavorites
+              ? t.stationsEmptySearchTitle
+              : t.noFilteredStationsHint}
+          </h3>
+          <p className="mx-auto mt-1 max-w-md text-xs text-[var(--dz-ink-secondary)]">
+            {t.historyFilterEmptySubtitle}
+          </p>
+          <button
+            type="button"
+            data-testid="reset-station-filters-btn"
+            onClick={() => {
+              setSearchQuery('');
+              setOnlyFavorites(false);
+              setOnlyNoQueue(false);
+              setOnlyFreeBays(false);
+              onChangeFuelFilter('all');
+            }}
+            className="dz-focus mt-4 inline-flex h-10 items-center gap-1.5 rounded-xl bg-[var(--dz-primary)] px-4 text-xs font-semibold text-white hover:bg-[var(--dz-primary-hover)]"
+          >
+            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{t.resetFiltersBtn}</span>
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+          {displayedStations.map((station, idx) => {
+            const isNearest =
+              idx === 0 &&
+              (fuelFilter === 'all' || station.supportsSelectedFuel) &&
+              station.operationalStatus !== 'maintenance';
+            const isTarget = station.id === routeTargetStationId;
+            const isSelected = station.id === selectedStationId;
+            const isMaintenance = station.operationalStatus === 'maintenance';
+            const queueLevel = getEffectiveQueueLevel(station);
+            const stationLat =
+              typeof station.lat === 'number'
+                ? station.lat
+                : UZBEKISTAN_CITY_CENTERS[station.city].lat;
+            const stationLng =
+              typeof station.lng === 'number'
+                ? station.lng
+                : UZBEKISTAN_CITY_CENTERS[station.city].lng;
+            const hasCoords =
+              Number.isFinite(stationLat) && Number.isFinite(stationLng);
+            const distKm = station.straightDistanceKm ?? station.distanceKm;
+            const etaMinutes = estimateDriveTimeMinutes(distKm);
+            const distLabel = formatDistanceShort(distKm, lang);
+
+            const statusLabel =
+              station.operationalStatus === 'maintenance'
+                ? t.stationStatusMaint
+                : station.operationalStatus === 'busy'
+                  ? t.stationStatusBusy
+                  : t.stationStatusOpen;
+            const statusStyle =
+              station.operationalStatus === 'maintenance'
+                ? 'bg-[var(--dz-danger-bg)] text-[var(--dz-danger)]'
+                : station.operationalStatus === 'busy'
+                  ? 'bg-[var(--dz-warn-bg)] text-[var(--dz-warn)]'
+                  : 'bg-[var(--dz-success-bg)] text-[var(--dz-success)]';
+            const queueLabel =
+              queueLevel === 'high'
+                ? t.queueHighLabel
+                : queueLevel === 'medium'
+                  ? t.queueMediumLabel
+                  : t.queueLowLabel;
+
+            return (
+              <article
+                key={station.id}
+                data-testid={`station-card-${station.id}`}
+                data-match-tier={station.searchMatchTier || 'none'}
+                className={`dz-card-hover flex flex-col justify-between rounded-2xl border bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-sm)] ${
+                  isMaintenance || (!station.supportsSelectedFuel && fuelFilter !== 'all')
+                    ? 'border-[var(--dz-border)] opacity-70'
+                    : isTarget
+                      ? 'border-[var(--dz-success)] ring-1 ring-[var(--dz-success)]/25'
+                      : station.searchMatchTier === 'exact'
+                        ? 'border-[var(--dz-primary)] ring-1 ring-[var(--dz-primary)]/20'
+                        : isSelected
+                          ? 'border-[var(--dz-primary)] ring-1 ring-[var(--dz-primary)]/20'
+                          : 'border-[var(--dz-border)]'
+                }`}
+              >
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-mono-tabular font-semibold text-[var(--dz-ink-muted)]">
+                      #{idx + 1} · {localizeCity(station.city)} · {distLabel} · ~{etaMinutes} {t.unitMinShort} {t.stationEtaDriveSuffix}
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {isNearest && (
+                        <span className="rounded-lg bg-[var(--dz-success-bg)] px-2 py-0.5 font-bold text-[var(--dz-success)]">
+                          {sortMode === 'best_nearby' ? t.bestMatchBadge : t.nearestStationRank}
+                        </span>
+                      )}
+                      <span
+                        data-testid={`station-bays-ratio-${station.id}`}
+                        className="font-mono-tabular font-semibold text-[var(--dz-success)]"
+                      >
+                        {t.freeBaysCount} {station.freeBaysForFuel} {t.freeBaysOfConnector} {station.bays.length}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Operational status, match tier, queue level & car match metadata */}
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                    {station.searchMatchTier && (
+                      <span
+                        data-testid={`station-match-badge-${station.id}`}
+                        className={`rounded-lg px-2 py-0.5 font-bold ${
+                          station.searchMatchTier === 'exact'
+                            ? 'bg-[var(--dz-primary)] text-white'
+                            : 'bg-[var(--dz-surface-tint)] text-[var(--dz-primary)] dark:text-[#60A5FA]'
+                        }`}
+                      >
+                        {station.searchMatchTier === 'exact'
+                          ? t.searchPriorityExactBadge
+                          : t.searchPrioritySimilarBadge}
+                      </span>
+                    )}
+                    {fuelFilter !== 'all' && station.supportsSelectedFuel && (
+                      <span className="rounded-lg bg-[var(--dz-surface-tint)] px-2 py-0.5 text-[var(--dz-primary)] dark:text-[#60A5FA]">
+                        {fuelShortLabel(fuelFilter)} · {t.searchPriorityFuelMatchBadge}
+                      </span>
+                    )}
+                    <span className={`rounded-lg px-2 py-0.5 ${statusStyle}`}>
+                      {statusLabel}
+                    </span>
+                    {!isMaintenance && (
+                      <span className="rounded-lg bg-[var(--dz-surface-subtle)] px-2 py-0.5 text-[var(--dz-ink-secondary)]">
+                        {queueLabel}
+                      </span>
+                    )}
+                    {carModel && (
+                      <span
+                        className={`rounded-lg px-2 py-0.5 ${
+                          station.vehicleCompatible
+                            ? 'bg-[var(--dz-surface-tint)] text-[var(--dz-primary)]'
+                            : 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                        }`}
+                      >
+                        {station.vehicleCompatible ? t.carMatchOk : t.carMatchNo}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="mt-2.5 flex items-start justify-between gap-2">
+                    <h2 className="font-display text-lg font-bold text-[var(--dz-ink)]">
+                      {localizeStationName(station.id, station.name)}
+                    </h2>
+                    <button
+                      type="button"
+                      data-testid={`favorite-station-btn-${station.id}`}
+                      aria-pressed={favoriteIds.includes(station.id)}
+                      aria-label={
+                        favoriteIds.includes(station.id)
+                          ? t.favoriteRemoveAria
+                          : t.favoriteAddAria
+                      }
+                      onClick={() => handleToggleFavorite(station.id)}
+                      className={`dz-focus flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border transition-colors ${
+                        favoriteIds.includes(station.id)
+                          ? 'border-amber-400 bg-amber-50 dark:bg-amber-950/60 text-amber-500'
+                          : 'border-[var(--dz-border)] bg-[var(--dz-bg)] text-[var(--dz-ink-muted)] hover:border-amber-400 hover:text-amber-500'
+                      }`}
+                    >
+                      <Star
+                        className="h-3.5 w-3.5"
+                        fill={favoriteIds.includes(station.id) ? 'currentColor' : 'none'}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </div>
+
+                  <div className="mt-1.5 flex items-start gap-1.5 text-xs text-[var(--dz-ink-secondary)]">
+                    <MapPin
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--dz-primary)]"
+                      aria-hidden="true"
+                    />
+                    <span>
+                      {station.formattedAddress ||
+                        localizeStationAddress(station.id, station.address)}
+                    </span>
+                  </div>
+
+                  <div className="mt-1 font-mono-tabular text-[11px] text-[var(--dz-ink-muted)]">
+                    {t.coordinatesLabel}: {formatCoordinates(stationLat, stationLng)}
+                  </div>
+
+                  <div className="mt-1 flex items-center gap-1.5 text-xs text-[var(--dz-ink-muted)]">
+                    <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>
+                      {station.isOpen24h ? t.open24h : '06:00 – 23:00'} ·{' '}
+                      {t.attendantLabel}:{' '}
+                      {station.attendants[0]
+                        ? localizeAttendantName(station.attendants[0].id, station.attendants[0].name)
+                        : '—'}
+                    </span>
+                  </div>
+
+                  <div className="mt-4 divide-y divide-[var(--dz-border)] border-t border-[var(--dz-border)]">
+                    {(['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]).map(
+                      (code) => {
+                        const price = station.prices[code];
+                        if (!price) return null;
+                        const fuelEnabled = isFuelEnabledOnStation(station, code);
+                        const highlighted = fuelFilter === code && fuelEnabled;
+                        const snap = station.priceSnapshots?.[code];
+                        return (
+                          <div
+                            key={code}
+                            className={`flex items-center justify-between gap-2 py-2 text-xs ${
+                              !fuelEnabled
+                                ? 'opacity-45 line-through'
+                                : highlighted
+                                  ? 'font-bold text-[var(--dz-primary)]'
+                                  : ''
+                            }`}
+                          >
+                            <span
+                              className={
+                                highlighted
+                                  ? 'font-bold text-[var(--dz-primary)]'
+                                  : 'font-medium text-[var(--dz-ink-secondary)]'
+                              }
+                            >
+                              {fuelShortLabel(code)}
+                            </span>
+                            <div className="flex flex-col items-end text-right">
+                              <span
+                                data-testid={`station-price-${station.id}-${code}`}
+                                className="font-mono-tabular font-bold"
+                              >
+                                {fuelEnabled
+                                  ? `${formatMoney(price)} / ${fuelUnit(code)}`
+                                  : t.creatorFuelOff}
+                              </span>
+                              {fuelEnabled && (
+                                <PriceDeltaTag
+                                  snapshot={snap}
+                                  compact
+                                  testId={`station-price-delta-${station.id}-${code}`}
+                                />
+                              )}
+                            </div>
+                          </div>
+                        );
+                      },
+                    )}
+                  </div>
+
+                  {(() => {
+                    const previewFuel: FuelCode =
+                      fuelFilter !== 'all' &&
+                      station.prices[fuelFilter] &&
+                      isFuelEnabledOnStation(station, fuelFilter)
+                        ? fuelFilter
+                        : station.prices.metan && isFuelEnabledOnStation(station, 'metan')
+                          ? 'metan'
+                          : station.prices.propan && isFuelEnabledOnStation(station, 'propan')
+                            ? 'propan'
+                            : station.prices.ai92
+                              ? 'ai92'
+                              : 'ai95';
+                    const previewPrice = station.prices[previewFuel];
+                    if (!previewPrice || !isFuelEnabledOnStation(station, previewFuel)) {
+                      return null;
+                    }
+                    const vol = calculateFuelVolume(quickBudgetUzs, previewPrice);
+                    return (
+                      <div className="mt-2.5 flex items-center justify-between rounded-xl bg-[var(--dz-bg)] px-2.5 py-1.5 text-[11px]">
+                        <span className="text-[var(--dz-ink-secondary)]">
+                          {formatMoney(quickBudgetUzs)} ({fuelShortLabel(previewFuel)})
+                        </span>
+                        <span className="font-mono-tabular font-bold text-[var(--dz-primary)]">
+                          ≈ {vol.toFixed(2)} {fuelUnit(previewFuel)}
+                        </span>
+                      </div>
+                    );
+                  })()}
+
+                  {(() => {
+                    const hasActiveMetan =
+                      Boolean(station.prices.metan) &&
+                      isFuelEnabledOnStation(station, 'metan');
+                    return (
+                      <div
+                        data-testid={`station-safety-note-${station.id}`}
+                        className={`mt-3 flex items-start gap-2 rounded-xl border px-3 py-2 text-[11px] font-semibold leading-snug ${
+                          hasActiveMetan
+                            ? 'border-amber-400/70 bg-amber-50 text-amber-950 dark:border-amber-700/70 dark:bg-amber-950/60 dark:text-amber-100'
+                            : 'border-[var(--dz-success)]/30 bg-[var(--dz-success-bg)] text-[var(--dz-success)]'
+                        }`}
+                      >
+                        {hasActiveMetan ? (
+                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                        ) : (
+                          <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        )}
+                        <span>
+                          {hasActiveMetan
+                            ? t.stationMetanSafetyReminder
+                            : t.stationCabinSafetyAllowed}
+                        </span>
+                      </div>
+                    );
+                  })()}
+                </div>
+
+                <div className="mt-5 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleFocusStationRoute(station.id)}
+                    className={`dz-focus flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors ${
+                      isTarget
+                        ? 'border-[var(--dz-success)]/50 bg-[var(--dz-success-bg)] text-[var(--dz-success)]'
+                        : 'border-[var(--dz-border)] bg-[var(--dz-surface)] text-[var(--dz-ink)] hover:border-[var(--dz-primary)]'
+                    }`}
+                  >
+                    <RouteIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{t.routeDistanceLabel}</span>
+                  </button>
+
+                  {hasCoords && (
+                    <a
+                      href={buildGoogleMapsDirectionsUrl(driverLocation, {
+                        lat: stationLat,
+                        lng: stationLng,
+                      })}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`${t.openGoogleMapsBtn}: ${localizeStationName(station.id, station.name)}`}
+                      title={t.openGoogleMapsBtn}
+                      className="dz-focus flex h-10 shrink-0 items-center justify-center gap-1 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-2.5 text-xs font-semibold text-[var(--dz-ink)] transition-colors hover:border-[var(--dz-primary)] hover:text-[var(--dz-primary)]"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span className="sr-only sm:not-sr-only">Maps</span>
+                    </a>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={isMaintenance}
+                    onClick={() =>
+                      onChooseStation(
+                        station.id,
+                        fuelFilter !== 'all' && station.supportsSelectedFuel
+                          ? fuelFilter
+                          : undefined,
+                      )
+                    }
+                    className={`dz-focus flex h-10 min-w-[120px] flex-1 items-center justify-center gap-1.5 rounded-xl text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm ${
+                      isSelected
+                        ? 'bg-[var(--dz-surface-tint)] text-[var(--dz-primary)] dark:text-[#60A5FA] hover:bg-[var(--dz-primary)]/15'
+                        : 'bg-[var(--dz-primary)] text-white hover:bg-[var(--dz-primary-hover)]'
+                    }`}
+                  >
+                    <span>
+                      {isSelected ? t.goToFueling : t.chooseStation}
+                    </span>
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <section className="space-y-6">
@@ -460,6 +1035,8 @@ export function StationsDirectory({
               manualRouteTargetRef.current = false;
               setLocationNotice(null);
               onClearGpsError();
+              setSortMode('nearest');
+              setCenterOnDriverNonce((n) => n + 1);
               onToggleLiveGps(true);
             }}
             className={`dz-focus inline-flex min-h-[42px] items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-all duration-200 whitespace-nowrap ${
@@ -791,7 +1368,7 @@ export function StationsDirectory({
             })}
           </div>
 
-          {driverLocation && (() => {
+          {driverLocation ? (() => {
             const speedBadge =
               driverLocation.isLive &&
               typeof driverLocation.speed === 'number' &&
@@ -799,16 +1376,17 @@ export function StationsDirectory({
                 ? formatSpeedKmh(driverLocation.speed, lang)
                 : null;
             const closestCity = detectClosestCity(driverLocation);
+            const isCustomOrigin = locationMode === 'custom' && !driverLocation.isLive;
             return (
               <div
                 data-testid="driver-live-coords"
                 className="flex flex-wrap items-center gap-2 font-mono-tabular text-[11px] text-[var(--dz-ink-muted)]"
               >
-                {driverLocation.isLive && (
+                {driverLocation.isLive ? (
                   <>
                     <span className="inline-flex items-center gap-1 rounded-md bg-[var(--dz-success-bg)] px-2 py-0.5 font-sans text-[11px] font-bold text-[var(--dz-success)]">
                       <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--dz-success)]" />
-                      <span>LIVE</span>
+                      <span>{t.gpsSourceLiveLabel}</span>
                       {typeof driverLocation.accuracy === 'number' && (
                         <span>
                           ±{driverLocation.accuracy} {t.meterUnit}
@@ -824,15 +1402,22 @@ export function StationsDirectory({
                       data-testid="live-gps-age"
                       className="font-sans text-[11px] font-medium text-[var(--dz-ink-secondary)]"
                     >
-                      {t.liveTelemetryUpdated}:{' '}
-                      {formatLocationAge(driverLocation.updatedAt, nowMs, lang)}
+                      {t.gpsUpdatedAtTimeLabel}:{' '}
+                      <span className="font-mono-tabular font-semibold">
+                        {formatExactClockTime(driverLocation.updatedAt, lang)}
+                      </span>{' '}
+                      · {formatLocationAge(driverLocation.updatedAt, nowMs, lang)}
                     </span>
                   </>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-[var(--dz-surface-tint)] px-2 py-0.5 font-sans text-[11px] font-bold text-[var(--dz-primary)]">
+                    {isCustomOrigin ? t.gpsSourceMapPointLabel : t.gpsSourceCityLabel}
+                  </span>
                 )}
                 <span>
                   <span className="font-semibold text-[var(--dz-ink-secondary)]">
                     {driverLocation.isLive
-                      ? `${t.liveGpsActive} (${localizeCity(closestCity)})`
+                      ? localizeCity(closestCity)
                       : driverLocation.label
                         ? localizeCity(driverLocation.label)
                         : localizeCity(closestCity)}
@@ -842,42 +1427,119 @@ export function StationsDirectory({
                 </span>
               </div>
             );
-          })()}
+          })() : (
+            <div
+              data-testid="driver-gps-unavailable"
+              className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-[var(--dz-ink-secondary)]"
+            >
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-500" aria-hidden="true" />
+              <span className="font-semibold">
+                {gpsErrorCode === 'PERMISSION_DENIED' || geoPermission === 'denied'
+                  ? t.gpsErrorPermissionDenied
+                  : gpsErrorCode === 'TIMEOUT'
+                    ? t.gpsErrorTimeout
+                    : gpsErrorCode === 'POSITION_UNAVAILABLE'
+                      ? t.gpsErrorPositionUnavailable
+                      : gpsErrorCode === 'UNSUPPORTED' || geoPermission === 'unsupported'
+                        ? t.gpsErrorUnsupported
+                        : t.gpsStatusNoCoords}
+              </span>
+              <span>· {t.gpsUnavailableNoFakeStatus}</span>
+            </div>
+          )}
         </div>
 
-        {(gpsError || locationNotice || geoPermission === 'denied' || geoPermission === 'unsupported') && (
-          <div
-            data-testid="geo-fallback-banner"
-            className="dz-feedback-enter space-y-2 rounded-xl border border-[#F5D6A7] dark:border-amber-800 bg-[#FFFBEB] dark:bg-amber-950/70 px-3.5 py-2.5 text-xs font-medium text-[#92400E] dark:text-amber-200"
-          >
-            <div className="flex items-start gap-2">
-              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>
-                {gpsError ||
-                  locationNotice ||
-                  `${t.locationBlockedHint} ${t.geoFallbackCityNotice}`}
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-semibold">{t.quickCitySelectLabel}</span>
-              {STATION_CITIES.map((city) => (
+        {(gpsError ||
+          gpsErrorCode ||
+          locationNotice ||
+          ((geoPermission === 'denied' || geoPermission === 'unsupported') &&
+            (!driverLocation || selectedCity === 'all'))) && (() => {
+          const resolvedErrCode: GpsErrorCode | null =
+            gpsErrorCode ||
+            (geoPermission === 'denied'
+              ? 'PERMISSION_DENIED'
+              : geoPermission === 'unsupported'
+                ? 'UNSUPPORTED'
+                : null);
+          const resolvedCodeText =
+            resolvedErrCode === 'PERMISSION_DENIED'
+              ? t.gpsErrorPermissionDenied
+              : resolvedErrCode === 'POSITION_UNAVAILABLE'
+                ? t.gpsErrorPositionUnavailable
+                : resolvedErrCode === 'TIMEOUT'
+                  ? t.gpsErrorTimeout
+                  : resolvedErrCode === 'UNSUPPORTED'
+                    ? t.gpsErrorUnsupported
+                    : null;
+          return (
+            <div
+              data-testid="geo-fallback-banner"
+              className="dz-feedback-enter space-y-2 rounded-xl border border-[#F5D6A7] dark:border-amber-800 bg-[#FFFBEB] dark:bg-amber-950/70 px-3.5 py-2.5 text-xs font-medium text-[#92400E] dark:text-amber-200"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <div className="space-y-0.5">
+                    {resolvedCodeText && (
+                      <div
+                        data-testid="stations-gps-error-code"
+                        className="font-mono-tabular text-[11px] font-bold"
+                      >
+                        {resolvedCodeText}
+                      </div>
+                    )}
+                    <div>
+                      {gpsError ||
+                        locationNotice ||
+                        `${t.locationBlockedHint} ${t.geoFallbackCityNotice}`}
+                    </div>
+                  </div>
+                </div>
                 <button
-                  key={city}
                   type="button"
+                  data-testid="retry-gps-btn"
+                  disabled={locatingGps}
                   onClick={() => {
                     setLocationNotice(null);
                     onClearGpsError();
-                    onSelectCity(city);
+                    setSortMode('nearest');
+                    setCenterOnDriverNonce((n) => n + 1);
+                    onToggleLiveGps(true);
                   }}
-                  className="dz-focus rounded-lg border border-amber-400/70 dark:border-amber-700 bg-[var(--dz-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--dz-ink)] hover:border-[var(--dz-primary)]"
+                  className="dz-focus inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--dz-primary)]/40 bg-[var(--dz-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--dz-primary)] hover:bg-[var(--dz-surface-tint)] disabled:opacity-60"
                 >
-                  {localizeCity(city)}
+                  {locatingGps ? (
+                    <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Crosshair className="h-3 w-3" aria-hidden="true" />
+                  )}
+                  <span>{locatingGps ? t.locatingGps : t.retryGpsBtn}</span>
                 </button>
-              ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-semibold">{t.quickCitySelectLabel}</span>
+                {STATION_CITIES.map((city) => (
+                  <button
+                    key={city}
+                    type="button"
+                    onClick={() => {
+                      setLocationNotice(null);
+                      onClearGpsError();
+                      onSelectCity(city);
+                    }}
+                    className="dz-focus rounded-lg border border-amber-400/70 dark:border-amber-700 bg-[var(--dz-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--dz-ink)] hover:border-[var(--dz-primary)]"
+                  >
+                    {localizeCity(city)}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </div>
+
+      {/* Active Search/Filter Priority Results Grid appears immediately below search & filters */}
+      {hasActiveSearchOrFilter && stationsGridSection}
 
       {/* Nearest Station Recommendation Card + Interactive Google Map */}
       <div
@@ -926,9 +1588,17 @@ export function StationsDirectory({
             selectedStationId={selectedStationId}
             fuelFilter={fuelFilter}
             lang={lang}
+            locationMode={locationMode}
             expanded={mapExpanded}
             showNearbyPlaces
-            showNearbyList
+            showNearbyList={false}
+            highlightedStationIds={topMatchedStationIds}
+            hasActiveFilter={hasActiveSearchOrFilter}
+            filterFocusKey={filterFocusKey}
+            searchQuery={searchQuery}
+            onNearbyPlacesSync={setNearbySync}
+            externalNearbyAction={externalNearbyAction}
+            centerOnDriverNonce={centerOnDriverNonce + cityCenterNonce}
             externalStreetViewRequest={externalStreetViewRequest}
             onSelectStation={(id) => {
               manualRouteTargetRef.current = true;
@@ -937,6 +1607,14 @@ export function StationsDirectory({
             onChooseAndRefuel={(id, preferred) =>
               onChooseStation(id, preferred)
             }
+            onRequestMyLocation={() => {
+              manualRouteTargetRef.current = false;
+              setLocationNotice(null);
+              onClearGpsError();
+              setSortMode('nearest');
+              setCenterOnDriverNonce((n) => n + 1);
+              onToggleLiveGps(true);
+            }}
             onStationsResolved={onStationsResolved}
             onOriginSelected={(point) => {
               setLocationNotice(null);
@@ -946,6 +1624,8 @@ export function StationsDirectory({
             onRouteComputed={setComputedRoute}
             onRouteLoadingChange={setRouteLoading}
             onQuotaExceeded={onQuotaExceeded}
+            marketMode={marketMode}
+            lastPriceUpdateAt={lastPriceUpdateAt}
           />
         </div>
 
@@ -1014,45 +1694,67 @@ export function StationsDirectory({
                   </button>
                 </div>
 
-                {/* Verified Coordinates + Distance + ETA */}
+                {/* Verified Coordinates + Distance + ETA + Hours */}
                 <div className="grid grid-cols-2 gap-3 rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-bg)] p-3.5">
                   <div>
                     <div className="text-[11px] font-medium text-[var(--dz-ink-muted)]">
                       {t.routeDistanceLabel}
                     </div>
-                    <div className="mt-0.5 font-mono-tabular text-base font-bold text-[var(--dz-ink)]">
-                      {nearestDistanceKm !== null
-                        ? `${nearestDistanceKm} ${t.distanceKmUnit}`
-                        : `${activeTargetStation.distanceKm} ${t.distanceKmUnit}`}
+                    <div
+                      data-testid="nearest-station-distance"
+                      className="mt-0.5 font-mono-tabular text-base font-bold text-[var(--dz-ink)]"
+                    >
+                      {formatDistanceShort(
+                        nearestDistanceKm !== null
+                          ? nearestDistanceKm
+                          : activeTargetStation.distanceKm,
+                        lang,
+                      )}
                     </div>
                   </div>
                   <div>
                     <div className="text-[11px] font-medium text-[var(--dz-ink-muted)]">
                       {t.routeEtaLabel}
                     </div>
-                    <div className="mt-0.5 font-mono-tabular text-base font-bold text-[var(--dz-primary)]">
+                    <div
+                      data-testid="nearest-station-eta"
+                      className="mt-0.5 font-mono-tabular text-base font-bold text-[var(--dz-primary)]"
+                    >
                       {routeLoading
                         ? t.routeBuilding
                         : computedRoute &&
-                            computedRoute.stationId === activeTargetStation.id
+                            computedRoute.stationId === activeTargetStation.id &&
+                            computedRoute.durationMillis !== null
                           ? formatRouteDuration(computedRoute.durationMillis, lang)
-                          : '—'}
+                          : `~${estimateDriveTimeMinutes(
+                              nearestDistanceKm !== null
+                                ? nearestDistanceKm
+                                : activeTargetStation.distanceKm,
+                            )} ${t.unitMinShort}`}
                     </div>
                   </div>
-                  <div className="col-span-2 border-t border-[var(--dz-border)] pt-2.5">
-                    <div className="text-[11px] font-medium text-[var(--dz-ink-muted)]">
-                      {t.coordinatesLabel}
+                  <div className="col-span-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--dz-border)] pt-2.5">
+                    <div>
+                      <div className="text-[11px] font-medium text-[var(--dz-ink-muted)]">
+                        {t.coordinatesLabel}
+                      </div>
+                      <div
+                        data-testid="nearest-station-coords"
+                        className="mt-0.5 font-mono-tabular text-xs font-bold text-[var(--dz-ink)]"
+                      >
+                        {formatCoordinates(
+                          activeTargetLat ?? undefined,
+                          activeTargetLng ?? undefined,
+                        )}
+                      </div>
                     </div>
-                    <div
-                      data-testid="nearest-station-coords"
-                      className="mt-0.5 font-mono-tabular text-xs font-bold text-[var(--dz-ink)]"
-                    >
-                      {hasValidTargetCoords
-                        ? formatCoordinates(
-                            activeTargetStation.lat,
-                            activeTargetStation.lng,
-                          )
-                        : t.resolvingCoords}
+                    <div className="text-right">
+                      <div className="text-[11px] font-medium text-[var(--dz-ink-muted)]">
+                        {t.stationHoursLabel}
+                      </div>
+                      <div className="mt-0.5 text-xs font-semibold text-[var(--dz-ink)]">
+                        {activeTargetStation.isOpen24h ? t.open24h : '06:00 – 23:00'}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1086,7 +1788,23 @@ export function StationsDirectory({
                       })()}
                     </span>
                   )}
+                  {activeTargetStation.attendants[0] && (
+                    <span className="rounded-lg bg-[var(--dz-surface-subtle)] px-2 py-0.5 text-[var(--dz-ink-secondary)]">
+                      {t.attendantLabel}:{' '}
+                      {localizeAttendantName(
+                        activeTargetStation.attendants[0].id,
+                        activeTargetStation.attendants[0].name,
+                      )}
+                    </span>
+                  )}
                 </div>
+
+                <MarketLiveIndicator
+                  marketMode={marketMode}
+                  lastUpdatedAt={lastPriceUpdateAt}
+                  nowMs={nowMs}
+                  testId="nearest-route-live-indicator"
+                />
 
                 <div className="grid grid-cols-2 gap-2">
                   {(['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]).map((code) => {
@@ -1094,10 +1812,11 @@ export function StationsDirectory({
                     if (!price) return null;
                     const enabled = isFuelEnabledOnStation(activeTargetStation, code);
                     const highlighted = enabled && code === targetFuelCode;
+                    const snap = activeTargetStation.priceSnapshots?.[code];
                     return (
                       <div
                         key={code}
-                        className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
+                        className={`flex flex-col justify-between gap-0.5 rounded-xl border px-3 py-2 text-xs ${
                           !enabled
                             ? 'border-[var(--dz-border)] bg-[var(--dz-bg)] opacity-50 line-through'
                             : highlighted
@@ -1105,14 +1824,58 @@ export function StationsDirectory({
                               : 'border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] text-[var(--dz-ink)]'
                         }`}
                       >
-                        <span className="truncate font-semibold">{fuelShortLabel(code)}</span>
-                        <span className="font-mono-tabular shrink-0 font-bold">
-                          {enabled ? `${formatMoney(price)}/${fuelUnit(code)}` : t.creatorFuelOff}
-                        </span>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate font-semibold">{fuelShortLabel(code)}</span>
+                          <span className="font-mono-tabular shrink-0 font-bold">
+                            {enabled ? `${formatMoney(price)}/${fuelUnit(code)}` : t.creatorFuelOff}
+                          </span>
+                        </div>
+                        {enabled && <PriceDeltaTag snapshot={snap} compact />}
                       </div>
                     );
                   })}
                 </div>
+
+                {/* Interactive Quick Budget Volume Estimator */}
+                {(() => {
+                  const targetPrice = activeTargetStation.prices[targetFuelCode];
+                  if (!targetPrice) return null;
+                  const estimatedVol = calculateFuelVolume(quickBudgetUzs, targetPrice);
+                  return (
+                    <div
+                      data-testid="nearest-budget-estimator"
+                      className="rounded-xl border border-[var(--dz-border)] bg-[var(--dz-bg)] p-3 space-y-2"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="font-semibold text-[var(--dz-ink-secondary)]">
+                          {t.budgetQuickCalcLabel} ({fuelShortLabel(targetFuelCode)}):
+                        </span>
+                        <span className="font-mono-tabular font-bold text-[var(--dz-primary)]">
+                          {estimatedVol.toFixed(2)} {fuelUnit(targetFuelCode)}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {[50000, 100000, 200000].map((presetAmt) => {
+                          const active = quickBudgetUzs === presetAmt;
+                          return (
+                            <button
+                              key={presetAmt}
+                              type="button"
+                              onClick={() => setQuickBudgetUzs(presetAmt)}
+                              className={`dz-focus rounded-lg border px-2 py-1 font-mono-tabular text-[11px] font-semibold transition-colors ${
+                                active
+                                  ? 'border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white'
+                                  : 'border-[var(--dz-border)] bg-[var(--dz-surface)] text-[var(--dz-ink-secondary)] hover:border-[var(--dz-primary)]'
+                              }`}
+                            >
+                              {formatMoney(presetAmt)}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {(() => {
                   const hasMetan =
@@ -1139,30 +1902,58 @@ export function StationsDirectory({
                   );
                 })()}
 
-                {/* Concise Route Steps from Routes API */}
+                {/* Route Steps from Routes API or Clear Driving Fallback Summary */}
                 {computedRoute &&
-                  computedRoute.stationId === activeTargetStation.id &&
-                  computedRoute.steps.length > 0 && (
-                    <div className="rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-3.5">
-                      <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--dz-ink)]">
-                        <RouteIcon
-                          className="h-3.5 w-3.5 text-[var(--dz-primary)]"
-                          aria-hidden="true"
-                        />
-                        <span>{t.routeStepsTitle}</span>
-                      </div>
-                      <ol className="mt-2 max-h-36 space-y-1.5 overflow-y-auto pr-1 text-xs text-[var(--dz-ink-secondary)]">
-                        {computedRoute.steps.map((step, index) => (
-                          <li key={index} className="flex gap-2">
-                            <span className="font-mono-tabular font-bold text-[var(--dz-primary)]">
-                              {index + 1}.
-                            </span>
-                            <span>{step}</span>
-                          </li>
-                        ))}
-                      </ol>
+                computedRoute.stationId === activeTargetStation.id &&
+                computedRoute.steps.length > 0 ? (
+                  <div className="rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-3.5">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--dz-ink)]">
+                      <RouteIcon
+                        className="h-3.5 w-3.5 text-[var(--dz-primary)]"
+                        aria-hidden="true"
+                      />
+                      <span>{t.routeStepsTitle}</span>
                     </div>
-                  )}
+                    <ol className="mt-2 max-h-36 space-y-1.5 overflow-y-auto pr-1 text-xs text-[var(--dz-ink-secondary)]">
+                      {computedRoute.steps.map((step, index) => (
+                        <li key={index} className="flex gap-2">
+                          <span className="font-mono-tabular font-bold text-[var(--dz-primary)]">
+                            {index + 1}.
+                          </span>
+                          <span>{step}</span>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                ) : (
+                  <div
+                    data-testid="nearest-route-fallback-hint"
+                    className="rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-3.5 py-2.5 text-xs text-[var(--dz-ink-secondary)]"
+                  >
+                    <div className="flex items-center gap-1.5 font-bold text-[var(--dz-ink)]">
+                      <RouteIcon
+                        className="h-3.5 w-3.5 text-[var(--dz-primary)]"
+                        aria-hidden="true"
+                      />
+                      <span>{t.routeFallbackHintLabel}</span>
+                    </div>
+                    <div className="mt-1 font-mono-tabular text-[11px] text-[var(--dz-ink-muted)]">
+                      {formatDistanceShort(
+                        nearestDistanceKm !== null
+                          ? nearestDistanceKm
+                          : activeTargetStation.distanceKm,
+                        lang,
+                      )}{' '}
+                      · ~
+                      {estimateDriveTimeMinutes(
+                        nearestDistanceKm !== null
+                          ? nearestDistanceKm
+                          : activeTargetStation.distanceKm,
+                      )}{' '}
+                      {t.unitMinShort} {t.stationEtaDriveSuffix}
+                    </div>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="flex flex-1 flex-col items-center justify-center py-8 text-center">
@@ -1216,8 +2007,8 @@ export function StationsDirectory({
 
                     <a
                       href={buildGoogleMapsDirectionsUrl(driverLocation, {
-                        lat: activeTargetStation.lat as number,
-                        lng: activeTargetStation.lng as number,
+                        lat: activeTargetLat as number,
+                        lng: activeTargetLng as number,
                       })}
                       target="_blank"
                       rel="noopener noreferrer"
@@ -1306,369 +2097,29 @@ export function StationsDirectory({
         </div>
       )}
 
-      {/* Ranked Stations Directory Grid */}
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-display text-lg font-bold text-[var(--dz-ink)] sm:text-xl">
-            {t.nearestStationsSectionTitle} ·{' '}
-            <span className="text-[var(--dz-primary)]">
-              {locationMode === 'gps'
-                ? t.nearestFromMyGps
-                : selectedCity === 'all'
-                  ? t.allCities
-                  : localizeCity(selectedCity)}
-            </span>
-          </h2>
-          <span className="text-xs font-semibold text-[var(--dz-ink-muted)]">
-            {displayedStations.length}
-          </span>
-        </div>
+      {/* Ranked Stations Directory Grid (shown here when no search/filter narrows results) */}
+      {!hasActiveSearchOrFilter && stationsGridSection}
 
-        {stationsLoading && stations.length === 0 ? (
-          <div
-            data-testid="stations-directory-skeleton"
-            className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3"
-          >
-            {[0, 1, 2].map((i) => (
-              <div
-                key={i}
-                className="space-y-3 rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6"
-              >
-                <div className="dz-skeleton h-4 w-32 rounded-lg" />
-                <div className="dz-skeleton h-6 w-48 rounded-lg" />
-                <div className="dz-skeleton h-20 w-full rounded-2xl" />
-              </div>
-            ))}
-          </div>
-        ) : stationsError && stations.length === 0 ? (
-          <div
-            data-testid="stations-directory-error"
-            role="alert"
-            className="rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-8 text-center"
-          >
-            <AlertTriangle className="mx-auto h-7 w-7 text-[var(--dz-warning)]" aria-hidden="true" />
-            <p className="mt-2 text-sm font-semibold text-[var(--dz-ink)]">
-              {stationsError}
-            </p>
-            {onRetryStations && (
-              <button
-                type="button"
-                onClick={onRetryStations}
-                className="dz-focus mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[var(--dz-primary)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--dz-primary-hover)]"
-              >
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{t.retryBtn}</span>
-              </button>
-            )}
-          </div>
-        ) : displayedStations.length === 0 ? (
-          <div
-            data-testid="stations-empty-state"
-            className="rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-10 text-center"
-          >
-            <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--dz-surface-tint)] text-[var(--dz-primary)] dark:text-[#60A5FA]">
-              <Fuel className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <h3 className="mt-3 font-display text-base font-bold text-[var(--dz-ink)]">
-              {searchQuery.trim() || onlyFavorites
-                ? t.stationsEmptySearchTitle
-                : t.noFilteredStationsHint}
-            </h3>
-            <p className="mx-auto mt-1 max-w-md text-xs text-[var(--dz-ink-secondary)]">
-              {t.historyFilterEmptySubtitle}
-            </p>
-            <button
-              type="button"
-              data-testid="reset-station-filters-btn"
-              onClick={() => {
-                setSearchQuery('');
-                setOnlyFavorites(false);
-                setOnlyNoQueue(false);
-                setOnlyFreeBays(false);
-                onChangeFuelFilter('all');
-              }}
-              className="dz-focus mt-4 inline-flex h-10 items-center gap-1.5 rounded-xl bg-[var(--dz-primary)] px-4 text-xs font-semibold text-white hover:bg-[var(--dz-primary-hover)]"
-            >
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{t.resetFiltersBtn}</span>
-            </button>
-          </div>
-        ) : (
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
-        {displayedStations.map((station, idx) => {
-          const isNearest =
-            idx === 0 &&
-            (fuelFilter === 'all' || station.supportsSelectedFuel) &&
-            station.operationalStatus !== 'maintenance';
-          const isTarget = station.id === routeTargetStationId;
-          const isSelected = station.id === selectedStationId;
-          const isMaintenance = station.operationalStatus === 'maintenance';
-          const queueLevel = getEffectiveQueueLevel(station);
-          const hasCoords =
-            typeof station.lat === 'number' && typeof station.lng === 'number';
-          const distKm = station.straightDistanceKm ?? station.distanceKm;
-          const etaMinutes = estimateDriveTimeMinutes(distKm);
-          const distLabel = `${distKm} ${t.distanceKmUnit}`;
-
-          const statusLabel =
-            station.operationalStatus === 'maintenance'
-              ? t.stationStatusMaint
-              : station.operationalStatus === 'busy'
-                ? t.stationStatusBusy
-                : t.stationStatusOpen;
-          const statusStyle =
-            station.operationalStatus === 'maintenance'
-              ? 'bg-[var(--dz-danger-bg)] text-[var(--dz-danger)]'
-              : station.operationalStatus === 'busy'
-                ? 'bg-[var(--dz-warn-bg)] text-[var(--dz-warn)]'
-                : 'bg-[var(--dz-success-bg)] text-[var(--dz-success)]';
-          const queueLabel =
-            queueLevel === 'high'
-              ? t.queueHighLabel
-              : queueLevel === 'medium'
-                ? t.queueMediumLabel
-                : t.queueLowLabel;
-
-          return (
-            <article
-              key={station.id}
-              data-testid={`station-card-${station.id}`}
-              className={`dz-card-hover flex flex-col justify-between rounded-2xl border bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-sm)] ${
-                isMaintenance || (!station.supportsSelectedFuel && fuelFilter !== 'all')
-                  ? 'border-[var(--dz-border)] opacity-70'
-                  : isTarget
-                    ? 'border-[var(--dz-success)] ring-1 ring-[var(--dz-success)]/25'
-                    : isSelected
-                      ? 'border-[var(--dz-primary)] ring-1 ring-[var(--dz-primary)]/20'
-                      : 'border-[var(--dz-border)]'
-              }`}
-            >
-              <div>
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="font-mono-tabular font-semibold text-[var(--dz-ink-muted)]">
-                    #{idx + 1} · {localizeCity(station.city)} · {distLabel} · ~{etaMinutes} {t.unitMinShort} {t.stationEtaDriveSuffix}
-                  </span>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {isNearest && (
-                      <span className="rounded-lg bg-[var(--dz-success-bg)] px-2 py-0.5 font-bold text-[var(--dz-success)]">
-                        {sortMode === 'best_nearby' ? t.bestMatchBadge : t.nearestStationRank}
-                      </span>
-                    )}
-                    <span
-                      data-testid={`station-bays-ratio-${station.id}`}
-                      className="font-mono-tabular font-semibold text-[var(--dz-success)]"
-                    >
-                      {t.freeBaysCount} {station.freeBaysForFuel} {t.freeBaysOfConnector} {station.bays.length}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Operational status, queue level & car match metadata */}
-                <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
-                  <span className={`rounded-lg px-2 py-0.5 ${statusStyle}`}>
-                    {statusLabel}
-                  </span>
-                  {!isMaintenance && (
-                    <span className="rounded-lg bg-[var(--dz-surface-subtle)] px-2 py-0.5 text-[var(--dz-ink-secondary)]">
-                      {queueLabel}
-                    </span>
-                  )}
-                  {carModel && (
-                    <span
-                      className={`rounded-lg px-2 py-0.5 ${
-                        station.vehicleCompatible
-                          ? 'bg-[var(--dz-surface-tint)] text-[var(--dz-primary)]'
-                          : 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
-                      }`}
-                    >
-                      {station.vehicleCompatible ? t.carMatchOk : t.carMatchNo}
-                    </span>
-                  )}
-                </div>
-
-                <div className="mt-2.5 flex items-start justify-between gap-2">
-                  <h2 className="font-display text-lg font-bold text-[var(--dz-ink)]">
-                    {localizeStationName(station.id, station.name)}
-                  </h2>
-                  <button
-                    type="button"
-                    data-testid={`favorite-station-btn-${station.id}`}
-                    aria-pressed={favoriteIds.includes(station.id)}
-                    aria-label={
-                      favoriteIds.includes(station.id)
-                        ? t.favoriteRemoveAria
-                        : t.favoriteAddAria
-                    }
-                    onClick={() => handleToggleFavorite(station.id)}
-                    className={`dz-focus flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border transition-colors ${
-                      favoriteIds.includes(station.id)
-                        ? 'border-amber-400 bg-amber-50 dark:bg-amber-950/60 text-amber-500'
-                        : 'border-[var(--dz-border)] bg-[var(--dz-bg)] text-[var(--dz-ink-muted)] hover:border-amber-400 hover:text-amber-500'
-                    }`}
-                  >
-                    <Star
-                      className="h-3.5 w-3.5"
-                      fill={favoriteIds.includes(station.id) ? 'currentColor' : 'none'}
-                      aria-hidden="true"
-                    />
-                  </button>
-                </div>
-
-                <div className="mt-1.5 flex items-start gap-1.5 text-xs text-[var(--dz-ink-secondary)]">
-                  <MapPin
-                    className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--dz-primary)]"
-                    aria-hidden="true"
-                  />
-                  <span>
-                    {station.formattedAddress ||
-                      localizeStationAddress(station.id, station.address)}
-                  </span>
-                </div>
-
-                <div className="mt-1 font-mono-tabular text-[11px] text-[var(--dz-ink-muted)]">
-                  {t.coordinatesLabel}:{' '}
-                  {hasCoords
-                    ? formatCoordinates(station.lat, station.lng)
-                    : t.resolvingCoords}
-                </div>
-
-                <div className="mt-1 flex items-center gap-1.5 text-xs text-[var(--dz-ink-muted)]">
-                  <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>
-                    {station.isOpen24h ? t.open24h : '06:00 – 23:00'} ·{' '}
-                    {t.attendantLabel}:{' '}
-                    {station.attendants[0]
-                      ? localizeAttendantName(station.attendants[0].id, station.attendants[0].name)
-                      : '—'}
-                  </span>
-                </div>
-
-                <div className="mt-4 divide-y divide-[var(--dz-border)] border-t border-[var(--dz-border)]">
-                  {(['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]).map(
-                    (code) => {
-                      const price = station.prices[code];
-                      if (!price) return null;
-                      const fuelEnabled = isFuelEnabledOnStation(station, code);
-                      const highlighted = fuelFilter === code && fuelEnabled;
-                      return (
-                        <div
-                          key={code}
-                          className={`flex items-center justify-between py-2 text-xs ${
-                            !fuelEnabled
-                              ? 'opacity-45 line-through'
-                              : highlighted
-                                ? 'font-bold text-[var(--dz-primary)]'
-                                : ''
-                          }`}
-                        >
-                          <span
-                            className={
-                              highlighted
-                                ? 'font-bold text-[var(--dz-primary)]'
-                                : 'font-medium text-[var(--dz-ink-secondary)]'
-                            }
-                          >
-                            {fuelShortLabel(code)}
-                          </span>
-                          <span className="font-mono-tabular font-bold">
-                            {fuelEnabled
-                              ? `${formatMoney(price)} / ${fuelUnit(code)}`
-                              : t.creatorFuelOff}
-                          </span>
-                        </div>
-                      );
-                    },
-                  )}
-                </div>
-
-                {(() => {
-                  const hasActiveMetan =
-                    Boolean(station.prices.metan) &&
-                    isFuelEnabledOnStation(station, 'metan');
-                  return (
-                    <div
-                      data-testid={`station-safety-note-${station.id}`}
-                      className={`mt-3 flex items-start gap-2 rounded-xl border px-3 py-2 text-[11px] font-semibold leading-snug ${
-                        hasActiveMetan
-                          ? 'border-amber-400/70 bg-amber-50 text-amber-950 dark:border-amber-700/70 dark:bg-amber-950/60 dark:text-amber-100'
-                          : 'border-[var(--dz-success)]/30 bg-[var(--dz-success-bg)] text-[var(--dz-success)]'
-                      }`}
-                    >
-                      {hasActiveMetan ? (
-                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-                      ) : (
-                        <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      )}
-                      <span>
-                        {hasActiveMetan
-                          ? t.stationMetanSafetyReminder
-                          : t.stationCabinSafetyAllowed}
-                      </span>
-                    </div>
-                  );
-                })()}
-              </div>
-
-              <div className="mt-5 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleFocusStationRoute(station.id)}
-                  className={`dz-focus flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors ${
-                    isTarget
-                      ? 'border-[var(--dz-success)]/50 bg-[var(--dz-success-bg)] text-[var(--dz-success)]'
-                      : 'border-[var(--dz-border)] bg-[var(--dz-surface)] text-[var(--dz-ink)] hover:border-[var(--dz-primary)]'
-                  }`}
-                >
-                  <RouteIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{t.routeDistanceLabel}</span>
-                </button>
-
-                {hasCoords && (
-                  <a
-                    href={buildGoogleMapsDirectionsUrl(driverLocation, {
-                      lat: station.lat as number,
-                      lng: station.lng as number,
-                    })}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label={`${t.openGoogleMapsBtn}: ${localizeStationName(station.id, station.name)}`}
-                    title={t.openGoogleMapsBtn}
-                    className="dz-focus flex h-10 shrink-0 items-center justify-center gap-1 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-2.5 text-xs font-semibold text-[var(--dz-ink)] transition-colors hover:border-[var(--dz-primary)] hover:text-[var(--dz-primary)]"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span className="sr-only sm:not-sr-only">Maps</span>
-                  </a>
-                )}
-
-                <button
-                  type="button"
-                  disabled={isMaintenance}
-                  onClick={() =>
-                    onChooseStation(
-                      station.id,
-                      fuelFilter !== 'all' && station.supportsSelectedFuel
-                        ? fuelFilter
-                        : undefined,
-                    )
-                  }
-                  className={`dz-focus flex h-10 min-w-[120px] flex-1 items-center justify-center gap-1.5 rounded-xl text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm ${
-                    isSelected
-                      ? 'bg-[var(--dz-surface-tint)] text-[var(--dz-primary)] dark:text-[#60A5FA] hover:bg-[var(--dz-primary)]/15'
-                      : 'bg-[var(--dz-primary)] text-white hover:bg-[var(--dz-primary-hover)]'
-                  }`}
-                >
-                  <span>
-                    {isSelected ? t.goToFueling : t.chooseStation}
-                  </span>
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </button>
-              </div>
-            </article>
-          );
-        })}
-      </div>
-        )}
-      </div>
+      {/* Nearby Places always stays below the matched & ranked stations directory */}
+      {apiKey && (
+        <NearbyPlacesPanel
+          places={nearbySync.places}
+          category={nearbySync.category}
+          selectedPlaceId={nearbySync.selectedPlaceId}
+          loading={nearbySync.loading}
+          lang={lang}
+          onChangeCategory={(category) =>
+            setExternalNearbyAction({ category, nonce: Date.now() })
+          }
+          onSelectPlace={(place) => {
+            setExternalNearbyAction({ place, nonce: Date.now() });
+            mapSectionRef.current?.scrollIntoView({
+              behavior: 'smooth',
+              block: 'start',
+            });
+          }}
+        />
+      )}
     </section>
   );
 }

@@ -18,14 +18,28 @@ import { useI18n } from '../lib/i18n';
 import type {
   DezagamizPersonalCard,
   FuelOrder,
+  GeoPermissionState,
+  GpsErrorCode,
+  LatLngPoint,
+  LocationSourceMode,
   OperationFilterType,
+  StationCityFilter,
   UnifiedOperationItem,
 } from '../types/dezagamiz';
 import { FiscalReceiptCard } from './FiscalReceiptCard';
+import { GeolocationStatusBar } from './GeolocationStatusBar';
 
 interface HistoryLedgerProps {
   orders: FuelOrder[];
   personalCard?: DezagamizPersonalCard | null;
+  driverLocation?: LatLngPoint | null;
+  locationMode?: LocationSourceMode;
+  selectedCity?: StationCityFilter;
+  geoPermission?: GeoPermissionState;
+  gpsError?: string | null;
+  gpsErrorCode?: GpsErrorCode | null;
+  locatingGps?: boolean;
+  onToggleLiveGps?: (enable?: boolean) => void;
   onGoToFuel: () => void;
   onGoToCards?: () => void;
   onRepeatOrder?: (order: FuelOrder) => void;
@@ -34,6 +48,14 @@ interface HistoryLedgerProps {
 export function HistoryLedger({
   orders,
   personalCard = null,
+  driverLocation = null,
+  locationMode = 'city',
+  selectedCity = 'all',
+  geoPermission = 'unknown',
+  gpsError = null,
+  gpsErrorCode = null,
+  locatingGps = false,
+  onToggleLiveGps,
   onGoToFuel,
   onGoToCards,
   onRepeatOrder,
@@ -134,6 +156,19 @@ export function HistoryLedger({
           </button>
         )}
       </div>
+
+      <GeolocationStatusBar
+        driverLocation={driverLocation}
+        locationMode={locationMode}
+        selectedCity={selectedCity}
+        geoPermission={geoPermission}
+        gpsError={gpsError}
+        gpsErrorCode={gpsErrorCode}
+        locatingGps={locatingGps}
+        onRetryGps={onToggleLiveGps ? () => onToggleLiveGps(true) : undefined}
+        compact
+        testId="history-geo-status-bar"
+      />
 
       {/* Summary strip */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">

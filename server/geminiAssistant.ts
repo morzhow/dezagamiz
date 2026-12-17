@@ -9,7 +9,12 @@ import {
   computeMelodyDurationSeconds,
   sanitizeMelodyNotes,
 } from '../src/lib/melodyEngine';
-import { FUEL_META, rankStationsByProximity } from '../src/lib/dezagamiz';
+import {
+  filterStationsByCity,
+  FUEL_META,
+  rankStationsByProximity,
+  UZBEKISTAN_CITY_CENTERS,
+} from '../src/lib/dezagamiz';
 import type {
   AppView,
   AssistantAction,
@@ -20,6 +25,7 @@ import type {
   LatLngPoint,
   MelodySynthPreset,
   PersonalTrack,
+  StationCityFilter,
 } from '../src/types/dezagamiz';
 
 const GEMINI_PRIMARY_MODEL = 'gemini-4-hydrogen';
@@ -485,6 +491,7 @@ export interface AssistantChatContext {
   activeOrder: FuelOrder | null;
   driverLocation: LatLngPoint | null;
   selectedStationId?: string;
+  selectedCity?: StationCityFilter;
   lang?: string;
   tracksSummary: string[];
 }
@@ -516,11 +523,32 @@ export async function runPersonalAssistantChat(params: {
   }
 
   const { message, history, ctx, onSaveMelody } = params;
-  const ranked = rankStationsByProximity(
-    ctx.driverLocation,
+  const activeCity = ctx.selectedCity || 'all';
+  const effectiveOrigin: LatLngPoint | null =
+    ctx.driverLocation ||
+    (activeCity !== 'all' ? UZBEKISTAN_CITY_CENTERS[activeCity] : null);
+
+  const cityStations =
+    activeCity !== 'all'
+      ? filterStationsByCity(ctx.stations, activeCity)
+      : ctx.stations;
+  const cityRanked = rankStationsByProximity(
+    effectiveOrigin,
+    cityStations.length > 0 ? cityStations : ctx.stations,
+    ctx.user?.preferredFuel || 'all',
+  );
+  const allRanked = rankStationsByProximity(
+    effectiveOrigin,
     ctx.stations,
     ctx.user?.preferredFuel || 'all',
   );
+  const ranked =
+    activeCity !== 'all' && cityRanked.length > 0
+      ? [
+          ...cityRanked,
+          ...allRanked.filter((s) => !cityRanked.some((c) => c.id === s.id)),
+        ]
+      : allRanked;
 
   const stationBriefs = ranked.slice(0, 6).map((s) => {
     const freeBays = s.bays.filter((b) => b.available).map((b) => b.number);
@@ -540,9 +568,9 @@ export async function runPersonalAssistantChat(params: {
       }.`
     : 'Session: Veltrix Administrator/Creator.';
 
-  const locationSummary = ctx.driverLocation
-    ? `Driver origin: ${ctx.driverLocation.lat.toFixed(5)}, ${ctx.driverLocation.lng.toFixed(5)} (${ctx.driverLocation.label || 'selected point'}).`
-    : 'Driver origin: not yet fixed.';
+  const locationSummary = effectiveOrigin
+    ? `Active selected city: ${activeCity === 'all' ? 'All Uzbekistan' : activeCity}. Driver origin: ${effectiveOrigin.lat.toFixed(5)}, ${effectiveOrigin.lng.toFixed(5)} (${ctx.driverLocation?.label || activeCity}).`
+    : `Active selected city: ${activeCity === 'all' ? 'All Uzbekistan' : activeCity}. Driver origin: not yet fixed.`;
 
   const ordersSummary = ctx.activeOrder
     ? `Active refueling order: ${ctx.activeOrder.receiptCode} at ${ctx.activeOrder.stationName}, bay #${ctx.activeOrder.bayNumber}, stage=${ctx.activeOrder.stage}, ${ctx.activeOrder.amountUzs} UZS.`
@@ -571,7 +599,7 @@ export async function runPersonalAssistantChat(params: {
     '   - If user asks about presenting the project, school competition, defending against parents/jury, or how to earn money/monetize ("открой презентацию", "помоги защитить", "как заработать", "слайды", "шоукейс") -> call navigate_to_section with section: "showcase" and autoNavigate: true.',
     '   - If user asks to change theme ("включи тёмную тему", "светлый режим", "поменяй тему"), switch language ("переключи язык на узбекский/английский/казахский/турецкий/русский"), or enable/disable GPS ("включи GPS", "выключи GPS") -> call control_app_settings.',
     '   - If user wants to play/pause/next music or play the refueling alert chime -> call control_music_player.',
-    '   - If user wants to select a station or switch fuel -> call select_station_and_fuel.',
+    '   - If user wants to select a station or switch fuel -> call select_station_and_fuel (prioritizing stations in the Active selected city when one is active).',
     '   - If user asks to compose a driving melody or fueling chime -> call create_personal_melody.',
     '3. Methane (CNG / АГНКС) Safety Rules: Whenever explaining refueling rules or Methane (метан/CNG/АГНКС), ALWAYS emphasize that per ПБ АГНКС regulations the driver and all passengers MUST exit the vehicle and move to a safe distance during gas compression. For Propane (СУГ) and Petrol (AI-92 / AI-95), drivers may remain inside the cabin unless local station rules forbid it.',
     'Current context:',
@@ -636,6 +664,7 @@ export async function runPersonalAssistantChat(params: {
         if (callName === 'select_station_and_fuel') {
           const station =
             ctx.stations.find((s) => s.id === args.stationId) ||
+            cityRanked[0] ||
             ranked[0];
           const fuelCode =
             args.fuelCode === 'metan' ||

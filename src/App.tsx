@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Clock, KeyRound, X } from 'lucide-react';
 import {
   autostartDemoSession,
@@ -6,15 +6,16 @@ import {
   fetchMapsConfig,
   fetchSession,
   fetchStationLocations,
-  fetchStations,
-  geocodeAddressQuery,
+  fetchStationsLive,
   logoutDriver,
   switchCreatorRole,
 } from './api/client';
 import { AppLoadingSplash } from './components/AppLoadingSplash';
 import { AssistantAndMusicView } from './components/AssistantAndMusicView';
 import { AuthCardGate } from './components/AuthCardGate';
+import { CityPickerModal } from './components/CityPickerModal';
 import { CreatorSection } from './components/CreatorSection';
+import { FloatingVeltrixAi } from './components/FloatingVeltrixAi';
 import { FuelingWorkspace } from './components/FuelingWorkspace';
 import { HistoryLedger } from './components/HistoryLedger';
 import { ProfileAndCards } from './components/ProfileAndCards';
@@ -24,15 +25,22 @@ import { TopNav } from './components/TopNav';
 import { UZBEKISTAN_STATIONS } from './data/stations';
 import { MusicPlayerProvider, useMusicPlayer } from './lib/musicContext';
 import {
+  applyDynamicPricingToStations,
   buildRepeatOrderDraft,
   canAccessApp,
+  createDefaultMarketPricingState,
+  detectCityByIp,
   filterStationsByCity,
   findNearestStationForFuel,
   formatGuestRemaining,
   isGuestExpired,
+  LIVE_PRICE_TICK_MS,
   loadRecentOrdersFromStorage,
+  loadSavedSelectedCity,
   mergeOrdersWithLocalHistory,
+  mergeStationsPreservingCoords,
   saveRecentOrdersToStorage,
+  saveSelectedCity,
   type RepeatOrderDraft,
   UZBEKISTAN_CITY_CENTERS,
 } from './lib/dezagamiz';
@@ -47,8 +55,10 @@ import type {
   FuelOrder,
   FuelStation,
   GeoPermissionState,
+  GpsErrorCode,
   LatLngPoint,
   LocationSourceMode,
+  MarketPricingState,
   SessionPayload,
   StationCityFilter,
 } from './types/dezagamiz';
@@ -104,20 +114,46 @@ export default function App() {
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [session, setSession] = useState<SessionPayload>(EMPTY_SESSION);
   const [stations, setStations] = useState<FuelStation[]>(UZBEKISTAN_STATIONS);
+  const [marketPricing, setMarketPricing] = useState<MarketPricingState>(() =>
+    createDefaultMarketPricingState(),
+  );
+  const [priceTickMs, setPriceTickMs] = useState<number>(() => Date.now());
+  const [lastPriceUpdateAt, setLastPriceUpdateAt] = useState<number>(() => Date.now());
   const [stationsLoading, setStationsLoading] = useState(false);
   const [stationsError, setStationsError] = useState<string | null>(null);
-  const [selectedStationId, setSelectedStationId] = useState<string>(
-    UZBEKISTAN_STATIONS[0].id,
-  );
+  const [selectedStationId, setSelectedStationId] = useState<string>(() => {
+    const saved = loadSavedSelectedCity();
+    if (saved) {
+      const match = UZBEKISTAN_STATIONS.find((s) => s.city === saved);
+      if (match) return match.id;
+    }
+    return UZBEKISTAN_STATIONS[0].id;
+  });
   const [activeView, setActiveView] = useState<AppView>('fuel');
   const [preAuthShowcaseOpen, setPreAuthShowcaseOpen] = useState(false);
   const [mapsApiKey, setMapsApiKey] = useState<string>(
     () => (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) || '',
   );
   const [quotaExceeded, setQuotaExceeded] = useState(false);
-  const [driverLocation, setDriverLocation] = useState<LatLngPoint | null>(null);
+  const [selectedCity, setSelectedCity] = useState<StationCityFilter>(
+    () => loadSavedSelectedCity() ?? 'all',
+  );
+  const [driverLocation, setDriverLocation] = useState<LatLngPoint | null>(() => {
+    const saved = loadSavedSelectedCity();
+    if (!saved) return null;
+    const center = UZBEKISTAN_CITY_CENTERS[saved];
+    return {
+      lat: center.lat,
+      lng: center.lng,
+      label: saved,
+      isLive: false,
+    };
+  });
   const [locationMode, setLocationMode] = useState<LocationSourceMode>('city');
-  const [selectedCity, setSelectedCity] = useState<StationCityFilter>('all');
+  const [cityCenterNonce, setCityCenterNonce] = useState(0);
+  const [cityPickerOpen, setCityPickerOpen] = useState(false);
+  const [detectingIpCity, setDetectingIpCity] = useState(false);
+  const [ipCityNotice, setIpCityNotice] = useState<string | null>(null);
   const [geoPermission, setGeoPermission] = useState<GeoPermissionState>(() =>
     typeof navigator === 'undefined' || !navigator.geolocation
       ? 'unsupported'
@@ -126,9 +162,15 @@ export default function App() {
   const [locatingGps, setLocatingGps] = useState(false);
   const [liveGpsActive, setLiveGpsActive] = useState(false);
   const [gpsError, setGpsError] = useState<string | null>(null);
+  const [gpsErrorCode, setGpsErrorCode] = useState<GpsErrorCode | null>(() =>
+    typeof navigator === 'undefined' || !navigator.geolocation ? 'UNSUPPORTED' : null,
+  );
   const watchIdRef = useRef<number | null>(null);
   const locationSeqRef = useRef(0);
   const autoGpsCheckedRef = useRef(false);
+  const autoMapGeoRequestedRef = useRef(false);
+  const ipGeoAttemptedRef = useRef(false);
+  const cityPickerDismissedRef = useRef(false);
   const [showRouteMapOnFuel, setShowRouteMapOnFuel] = useState(false);
   const [stationFuelFilter, setStationFuelFilter] = useState<FuelCode | 'all'>('all');
   const [fuelingRequestedFuel, setFuelingRequestedFuel] =
@@ -139,9 +181,18 @@ export default function App() {
   );
   const [repeatOrderDraft, setRepeatOrderDraft] =
     useState<RepeatOrderDraft | null>(null);
+  const [stationFocusRequest, setStationFocusRequest] = useState<{
+    stationId: string;
+    nonce: number;
+  } | null>(null);
 
-  const stationsRef = useRef(stations);
-  stationsRef.current = stations;
+  const liveStations = useMemo(
+    () => applyDynamicPricingToStations(stations, marketPricing, priceTickMs),
+    [stations, marketPricing, priceTickMs],
+  );
+
+  const stationsRef = useRef(liveStations);
+  stationsRef.current = liveStations;
   const stationFuelFilterRef = useRef(stationFuelFilter);
   stationFuelFilterRef.current = stationFuelFilter;
   const liveGpsActiveRef = useRef(liveGpsActive);
@@ -150,6 +201,8 @@ export default function App() {
   locationModeRef.current = locationMode;
   const selectedCityRef = useRef<StationCityFilter>(selectedCity);
   selectedCityRef.current = selectedCity;
+  const geoPermissionRef = useRef<GeoPermissionState>(geoPermission);
+  geoPermissionRef.current = geoPermission;
 
   const stopLiveGps = useCallback(() => {
     if (watchIdRef.current !== null && typeof navigator !== 'undefined' && navigator.geolocation) {
@@ -163,6 +216,113 @@ export default function App() {
     );
   }, []);
 
+  const applyCitySelection = useCallback(
+    (
+      city: StationCityFilter,
+      options?: {
+        persist?: boolean;
+        ipNotice?: string | null;
+        keepGpsError?: boolean;
+        keepNullOrigin?: boolean;
+      },
+    ) => {
+      ++locationSeqRef.current;
+      stopLiveGps();
+      if (!options?.keepGpsError) {
+        setGpsError(null);
+        setGpsErrorCode(null);
+      }
+      setCityPickerOpen(false);
+      setIpCityNotice(options?.ipNotice ?? null);
+      setLocationMode('city');
+      setSelectedCity(city);
+
+      if (options?.persist !== false) {
+        saveSelectedCity(city === 'all' ? null : city);
+      }
+
+      if (city === 'all' && options?.keepNullOrigin) {
+        setDriverLocation(null);
+        setCityCenterNonce((n) => n + 1);
+        return;
+      }
+
+      const anchorCity = city === 'all' ? 'Ташкент' : city;
+      const center = UZBEKISTAN_CITY_CENTERS[anchorCity];
+      const nextOrigin: LatLngPoint = {
+        lat: center.lat,
+        lng: center.lng,
+        label:
+          anchorCity === 'Ташкент'
+            ? t.districtTashkentCenter
+            : localizeCity(anchorCity),
+        isLive: false,
+      };
+      setDriverLocation(nextOrigin);
+      setCityCenterNonce((n) => n + 1);
+
+      const cityStations = filterStationsByCity(stationsRef.current, city);
+      const nearest =
+        findNearestStationForFuel(
+          nextOrigin,
+          cityStations,
+          stationFuelFilterRef.current,
+        ) || cityStations[0];
+      if (nearest) {
+        setSelectedStationId(nearest.id);
+      }
+    },
+    [stopLiveGps, t.districtTashkentCenter, localizeCity],
+  );
+
+  const resolveCityWithoutGps = useCallback(
+    async (errorBanner?: string) => {
+      const currentOrSaved =
+        selectedCityRef.current !== 'all'
+          ? selectedCityRef.current
+          : loadSavedSelectedCity();
+
+      if (currentOrSaved) {
+        applyCitySelection(currentOrSaved, {
+          persist: false,
+          keepGpsError: Boolean(errorBanner),
+        });
+        if (errorBanner) {
+          setGpsError(errorBanner);
+        }
+        return;
+      }
+
+      if (!ipGeoAttemptedRef.current) {
+        ipGeoAttemptedRef.current = true;
+        setDetectingIpCity(true);
+        try {
+          const ipRes = await detectCityByIp(2500);
+          if (ipRes.city) {
+            applyCitySelection(ipRes.city, {
+              persist: true,
+              ipNotice: `${t.cityPickerIpDetectedPrefix} ${localizeCity(ipRes.city)}`,
+            });
+            return;
+          }
+        } finally {
+          setDetectingIpCity(false);
+        }
+      }
+
+      if (errorBanner) {
+        setGpsError(errorBanner);
+      }
+      if (!cityPickerDismissedRef.current) {
+        setCityPickerOpen(true);
+      }
+    },
+    [applyCitySelection, localizeCity, t.cityPickerIpDetectedPrefix],
+  );
+
+  const resolveCityWithoutGpsRef = useRef(resolveCityWithoutGps);
+  resolveCityWithoutGpsRef.current = resolveCityWithoutGps;
+
   const toggleLiveGps = useCallback(
     (forceEnable?: boolean) => {
       const shouldEnable =
@@ -172,27 +332,18 @@ export default function App() {
         return;
       }
       setGpsError(null);
+      setGpsErrorCode(null);
       const prevCity = selectedCityRef.current;
-      const anchorCity = prevCity === 'all' ? 'Ташкент' : prevCity;
-      const cityCenter = UZBEKISTAN_CITY_CENTERS[anchorCity];
-      const cityFallbackPoint: LatLngPoint = {
-        lat: cityCenter.lat,
-        lng: cityCenter.lng,
-        label:
-          anchorCity === 'Ташкент'
-            ? t.districtTashkentCenter
-            : localizeCity(anchorCity),
-        isLive: false,
-      };
 
       if (typeof navigator === 'undefined' || !navigator.geolocation) {
         setGeoPermission('unsupported');
+        setGpsErrorCode('UNSUPPORTED');
         setLocationMode('city');
-        setSelectedCity(prevCity);
         setLiveGpsActive(false);
         setLocatingGps(false);
-        setDriverLocation((prev) => (prev ? { ...prev, isLive: false } : cityFallbackPoint));
-        setGpsError(`${t.gpsPermissionDenied} ${t.geoFallbackCityNotice}`);
+        void resolveCityWithoutGpsRef.current(
+          `${t.gpsErrorUnsupported} · ${t.geoFallbackCityNotice}`,
+        );
         return;
       }
 
@@ -202,13 +353,12 @@ export default function App() {
       }
 
       const seq = ++locationSeqRef.current;
-      setLocationMode('gps');
-      setSelectedCity('all');
       setLocatingGps(true);
       setLiveGpsActive(true);
 
       const handleSuccess = (pos: GeolocationPosition, autoSelectNearest: boolean) => {
         if (locationSeqRef.current !== seq) return;
+        const wasNonGps = locationModeRef.current !== 'gps';
         const point: LatLngPoint = {
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
@@ -230,10 +380,16 @@ export default function App() {
           label: t.liveGpsActive,
         };
         setGeoPermission('granted');
+        setLocationMode('gps');
+        setSelectedCity('all');
+        setIpCityNotice(null);
+        setCityPickerOpen(false);
         setGpsError(null);
+        setGpsErrorCode(null);
         setLocatingGps(false);
         setDriverLocation(point);
-        if (autoSelectNearest) {
+        if (autoSelectNearest || wasNonGps) {
+          setCityCenterNonce((n) => n + 1);
           const nearest = findNearestStationForFuel(
             point,
             stationsRef.current,
@@ -255,43 +411,51 @@ export default function App() {
         setLiveGpsActive(false);
         setLocationMode('city');
         setSelectedCity(prevCity);
-        setDriverLocation((prev) =>
-          prev && !prev.isLive ? prev : cityFallbackPoint,
-        );
+        // Never leave a stale/fake GPS position pretending to be live
+        if (locationModeRef.current === 'gps' || (prevCity === 'all' && !loadSavedSelectedCity())) {
+          setDriverLocation(null);
+        }
+        let errText: string;
         if (err && err.code === 1) {
           setGeoPermission('denied');
-          setGpsError(`${t.locationBlockedHint} ${t.geoFallbackCityNotice}`);
+          setGpsErrorCode('PERMISSION_DENIED');
+          errText = `${t.gpsErrorPermissionDenied} · ${t.locationBlockedHint} ${t.geoFallbackCityNotice}`;
         } else if (err?.code === 3) {
-          setGpsError(`${t.gpsSignalTimeout} ${t.geoFallbackCityNotice}`);
+          setGpsErrorCode('TIMEOUT');
+          errText = `${t.gpsErrorTimeout} · ${t.gpsSignalTimeout} ${t.geoFallbackCityNotice}`;
         } else {
-          setGpsError(`${t.gpsSignalUnavailable} ${t.geoFallbackCityNotice}`);
+          setGpsErrorCode('POSITION_UNAVAILABLE');
+          errText = `${t.gpsErrorPositionUnavailable} · ${t.gpsSignalUnavailable} ${t.geoFallbackCityNotice}`;
         }
+        void resolveCityWithoutGpsRef.current(errText);
       };
 
-      navigator.geolocation.getCurrentPosition(
-        (pos) => handleSuccess(pos, true),
-        handleGeoError,
-        {
-          enableHighAccuracy: true,
-          maximumAge: 5000,
-          timeout: 12000,
-        },
-      );
+      try {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => handleSuccess(pos, true),
+          handleGeoError,
+          {
+            enableHighAccuracy: true,
+            maximumAge: 0,
+            timeout: 10000,
+          },
+        );
 
-      watchIdRef.current = navigator.geolocation.watchPosition(
-        (pos) => handleSuccess(pos, false),
-        handleGeoError,
-        {
-          enableHighAccuracy: true,
-          maximumAge: 2000,
-          timeout: 15000,
-        },
-      );
+        watchIdRef.current = navigator.geolocation.watchPosition(
+          (pos) => handleSuccess(pos, false),
+          handleGeoError,
+          {
+            enableHighAccuracy: true,
+            maximumAge: 0,
+            timeout: 10000,
+          },
+        );
+      } catch {
+        handleGeoError({ code: 1 } as GeolocationPositionError);
+      }
     },
     [
       stopLiveGps,
-      localizeCity,
-      t.districtTashkentCenter,
       t.geoFallbackCityNotice,
       t.gpsPermissionDenied,
       t.gpsSignalTimeout,
@@ -306,56 +470,12 @@ export default function App() {
 
   const selectCityOrigin = useCallback(
     (city: StationCityFilter) => {
-      const seq = ++locationSeqRef.current;
-      stopLiveGps();
-      setGpsError(null);
-      setLocationMode('city');
-      setSelectedCity(city);
-
-      const anchorCity = city === 'all' ? 'Ташкент' : city;
-      const center = UZBEKISTAN_CITY_CENTERS[anchorCity];
-      const nextOrigin: LatLngPoint = {
-        lat: center.lat,
-        lng: center.lng,
-        label:
-          anchorCity === 'Ташкент'
-            ? t.districtTashkentCenter
-            : localizeCity(anchorCity),
-        isLive: false,
-      };
-      setDriverLocation(nextOrigin);
-
-      const cityStations = filterStationsByCity(stationsRef.current, city);
-      const nearest =
-        findNearestStationForFuel(
-          nextOrigin,
-          cityStations,
-          stationFuelFilterRef.current,
-        ) || cityStations[0];
-      if (nearest) {
-        setSelectedStationId(nearest.id);
-      }
-
-      geocodeAddressQuery(center.geocodeQuery)
-        .then((geo) => {
-          if (
-            locationSeqRef.current === seq &&
-            typeof geo.lat === 'number' &&
-            typeof geo.lng === 'number'
-          ) {
-            setDriverLocation({
-              lat: geo.lat,
-              lng: geo.lng,
-              label: nextOrigin.label,
-              isLive: false,
-            });
-          }
-        })
-        .catch(() => {
-          // Instant city center coordinates are already applied
-        });
+      applyCitySelection(city, {
+        persist: true,
+        keepNullOrigin: city === 'all' && geoPermissionRef.current !== 'granted',
+      });
     },
-    [stopLiveGps],
+    [applyCitySelection],
   );
 
   const handleManualDriverLocation = useCallback(
@@ -368,6 +488,7 @@ export default function App() {
       setLocatingGps(false);
       setLiveGpsActive(false);
       setGpsError(null);
+      setGpsErrorCode(null);
       setLocationMode('custom');
       setDriverLocation(point ? { ...point, isLive: false } : null);
     },
@@ -457,11 +578,17 @@ export default function App() {
         }
         setStationsLoading(true);
         setStationsError(null);
-        const loadedStations = await fetchStations().catch(() => {
+        const livePayload = await fetchStationsLive().catch(() => {
           setStationsError(t.stationsLoadErrorTitle);
-          return UZBEKISTAN_STATIONS;
+          return { stations: UZBEKISTAN_STATIONS, marketPricing: undefined };
         });
-        setStations(loadedStations);
+        setStations((prev) => mergeStationsPreservingCoords(livePayload.stations, prev));
+        if (livePayload.marketPricing) {
+          setMarketPricing(livePayload.marketPricing);
+        }
+        const nowLoaded = Date.now();
+        setPriceTickMs(nowLoaded);
+        setLastPriceUpdateAt(nowLoaded);
         setStationsLoading(false);
         await hydrateMaps();
       } else if (isAutostart) {
@@ -469,11 +596,17 @@ export default function App() {
         setSession(demo);
         setStationsLoading(true);
         setStationsError(null);
-        const loadedStations = await fetchStations().catch(() => {
+        const livePayload = await fetchStationsLive().catch(() => {
           setStationsError(t.stationsLoadErrorTitle);
-          return UZBEKISTAN_STATIONS;
+          return { stations: UZBEKISTAN_STATIONS, marketPricing: undefined };
         });
-        setStations(loadedStations);
+        setStations((prev) => mergeStationsPreservingCoords(livePayload.stations, prev));
+        if (livePayload.marketPricing) {
+          setMarketPricing(livePayload.marketPricing);
+        }
+        const nowLoaded = Date.now();
+        setPriceTickMs(nowLoaded);
+        setLastPriceUpdateAt(nowLoaded);
         setStationsLoading(false);
         await hydrateMaps();
       } else {
@@ -501,59 +634,123 @@ export default function App() {
     window.scrollTo({ top: 0 });
   }, [activeView]);
 
-  // Seed initial Tashkent center origin once authenticated without re-running on GPS ticks
+  // Restore saved city from localStorage or determine city via GPS / IP / first-visit City Picker
   useEffect(() => {
     if (!session.authenticated && !session.isCreator) return;
-    setDriverLocation((prev) => {
-      if (prev) return prev;
-      const center = UZBEKISTAN_CITY_CENTERS['Ташкент'];
-      return {
-        lat: center.lat,
-        lng: center.lng,
-        label: t.districtTashkentCenter,
-        isLive: false,
-      };
-    });
-  }, [session.authenticated, session.isCreator, t.districtTashkentCenter]);
+    if (session.isCreator && session.creatorRole === 'admin') return;
 
-  // Monitor browser geolocation permission once authenticated
-  useEffect(() => {
-    if (!session.authenticated && !session.isCreator) return;
-    if (
-      autoGpsCheckedRef.current ||
-      typeof navigator === 'undefined' ||
-      !navigator.permissions?.query
-    ) {
+    const saved = loadSavedSelectedCity();
+    if (saved) {
+      if (selectedCityRef.current === 'all') {
+        applyCitySelection(saved, { persist: false });
+      }
+      return;
+    }
+
+    if (autoGpsCheckedRef.current) return;
+
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      autoGpsCheckedRef.current = true;
+      setGeoPermission('unsupported');
+      setGpsErrorCode('UNSUPPORTED');
+      void resolveCityWithoutGpsRef.current();
+      return;
+    }
+
+    if (!navigator.permissions?.query) {
+      autoGpsCheckedRef.current = true;
+      toggleLiveGpsRef.current(true);
       return;
     }
 
     let cancelled = false;
-    autoGpsCheckedRef.current = true;
     navigator.permissions
       .query({ name: 'geolocation' })
       .then((status) => {
-        if (cancelled) return;
-        setGeoPermission(status.state as GeoPermissionState);
+        if (cancelled || autoGpsCheckedRef.current) return;
+        autoGpsCheckedRef.current = true;
+        const permState = status.state as GeoPermissionState;
+        setGeoPermission(permState);
         status.onchange = () => {
           if (cancelled) return;
           const nextState = status.state as GeoPermissionState;
           setGeoPermission(nextState);
           if (nextState === 'granted' && locationModeRef.current !== 'city') {
             toggleLiveGpsRef.current(true);
+          } else if (nextState === 'denied') {
+            setGpsErrorCode('PERMISSION_DENIED');
           }
         };
-        if (status.state === 'granted') {
+        if (permState === 'granted') {
+          toggleLiveGpsRef.current(true);
+        } else if (permState === 'denied') {
+          setGpsErrorCode('PERMISSION_DENIED');
+          void resolveCityWithoutGpsRef.current(
+            `${t.gpsErrorPermissionDenied} · ${t.locationBlockedHint} ${t.geoFallbackCityNotice}`,
+          );
+        } else {
+          // 'prompt' — request once; if blocked or sandboxed, handleGeoError triggers IP -> City Picker
           toggleLiveGpsRef.current(true);
         }
       })
       .catch(() => {
-        // Ignore permissions API unsupported errors
+        if (!cancelled && !autoGpsCheckedRef.current) {
+          autoGpsCheckedRef.current = true;
+          toggleLiveGpsRef.current(true);
+        }
       });
 
     return () => {
       cancelled = true;
     };
-  }, [session.authenticated, session.isCreator]);
+  }, [
+    session.authenticated,
+    session.isCreator,
+    session.creatorRole,
+    applyCitySelection,
+    t.gpsErrorPermissionDenied,
+    t.locationBlockedHint,
+    t.geoFallbackCityNotice,
+  ]);
+
+  // Trigger map geolocation check when opening the map view if GPS is still unresolved
+  useEffect(() => {
+    if (!session.authenticated && !session.isCreator) return;
+    const isMapVisible =
+      activeView === 'stations' || (activeView === 'fuel' && showRouteMapOnFuel);
+    if (!isMapVisible) return;
+    if (
+      autoMapGeoRequestedRef.current ||
+      liveGpsActiveRef.current ||
+      locationModeRef.current === 'custom' ||
+      selectedCityRef.current !== 'all' ||
+      loadSavedSelectedCity() !== null
+    ) {
+      return;
+    }
+
+    autoMapGeoRequestedRef.current = true;
+    const perm = geoPermissionRef.current;
+    if (perm === 'denied' || perm === 'unsupported') {
+      setGpsErrorCode(perm === 'denied' ? 'PERMISSION_DENIED' : 'UNSUPPORTED');
+      void resolveCityWithoutGpsRef.current(
+        `${perm === 'denied' ? t.gpsErrorPermissionDenied : t.gpsErrorUnsupported} · ${t.locationBlockedHint} ${t.geoFallbackCityNotice}`,
+      );
+      return;
+    }
+    if (perm === 'granted') {
+      toggleLiveGpsRef.current(true);
+    }
+  }, [
+    session.authenticated,
+    session.isCreator,
+    activeView,
+    showRouteMapOnFuel,
+    t.geoFallbackCityNotice,
+    t.gpsErrorPermissionDenied,
+    t.gpsErrorUnsupported,
+    t.locationBlockedHint,
+  ]);
 
   // Enforce strict 3-day guest cap while app is open and refresh remaining countdown
   useEffect(() => {
@@ -588,10 +785,16 @@ export default function App() {
     setSession(payload);
 
     const minDelay = new Promise((resolve) => window.setTimeout(resolve, 850));
-    const stationsAndMaps = fetchStations()
-      .catch(() => UZBEKISTAN_STATIONS)
+    const stationsAndMaps = fetchStationsLive()
+      .catch(() => ({ stations: UZBEKISTAN_STATIONS, marketPricing: undefined }))
       .then(async (loaded) => {
-        setStations(loaded);
+        setStations((prev) => mergeStationsPreservingCoords(loaded.stations, prev));
+        if (loaded.marketPricing) {
+          setMarketPricing(loaded.marketPricing);
+        }
+        const nowLoaded = Date.now();
+        setPriceTickMs(nowLoaded);
+        setLastPriceUpdateAt(nowLoaded);
         await hydrateMaps();
       });
 
@@ -617,8 +820,17 @@ export default function App() {
       try {
         const guestSession = await enterGuestMode();
         setSession(guestSession);
-        const loaded = await fetchStations().catch(() => UZBEKISTAN_STATIONS);
-        setStations(loaded);
+        const loaded = await fetchStationsLive().catch(() => ({
+          stations: UZBEKISTAN_STATIONS,
+          marketPricing: undefined,
+        }));
+        setStations((prev) => mergeStationsPreservingCoords(loaded.stations, prev));
+        if (loaded.marketPricing) {
+          setMarketPricing(loaded.marketPricing);
+        }
+        const nowLoaded = Date.now();
+        setPriceTickMs(nowLoaded);
+        setLastPriceUpdateAt(nowLoaded);
         await hydrateMaps();
         setPreAuthShowcaseOpen(false);
         setActiveView(target);
@@ -694,7 +906,10 @@ export default function App() {
   );
 
   const handleQuotaExceeded = useCallback(() => setQuotaExceeded(true), []);
-  const handleClearGpsError = useCallback(() => setGpsError(null), []);
+  const handleClearGpsError = useCallback(() => {
+    setGpsError(null);
+    setGpsErrorCode(null);
+  }, []);
   const handleClearRequestedFuel = useCallback(() => setFuelingRequestedFuel(null), []);
   const handleClearRepeatOrderDraft = useCallback(() => setRepeatOrderDraft(null), []);
   const handleRepeatOrder = useCallback((order: FuelOrder) => {
@@ -708,8 +923,14 @@ export default function App() {
     setStationsLoading(true);
     setStationsError(null);
     try {
-      const loaded = await fetchStations();
-      setStations(loaded);
+      const loaded = await fetchStationsLive();
+      setStations((prev) => mergeStationsPreservingCoords(loaded.stations, prev));
+      if (loaded.marketPricing) {
+        setMarketPricing(loaded.marketPricing);
+      }
+      const nowLoaded = Date.now();
+      setPriceTickMs(nowLoaded);
+      setLastPriceUpdateAt(nowLoaded);
       await hydrateMaps();
     } catch {
       setStationsError(t.stationsLoadErrorTitle);
@@ -725,6 +946,18 @@ export default function App() {
   const handleSelectStationFromAssistant = useCallback(
     (id: string, preferredFuel?: FuelCode, navigateTo?: 'fuel' | 'stations') => {
       setSelectedStationId(id);
+      setStationFocusRequest((prev) => ({
+        stationId: id,
+        nonce: (prev?.nonce ?? 0) + 1,
+      }));
+      const targetSt = stationsRef.current.find((s) => s.id === id);
+      if (
+        targetSt &&
+        selectedCityRef.current !== 'all' &&
+        targetSt.city !== selectedCityRef.current
+      ) {
+        setSelectedCity(targetSt.city);
+      }
       if (preferredFuel) {
         setFuelingRequestedFuel(preferredFuel);
         setStationFuelFilter(preferredFuel);
@@ -762,6 +995,52 @@ export default function App() {
   const handleSwitchCreatorToDriver = useCallback(() => {
     void handleSwitchCreatorRole('driver');
   }, [handleSwitchCreatorRole]);
+
+  const handleCreatorStationsUpdated = useCallback((nextStations: FuelStation[]) => {
+    setStations((prev) => mergeStationsPreservingCoords(nextStations, prev));
+    const now = Date.now();
+    setPriceTickMs(now);
+    setLastPriceUpdateAt(now);
+  }, []);
+
+  const handleMarketPricingUpdated = useCallback((nextMarket: MarketPricingState) => {
+    setMarketPricing(nextMarket);
+    const now = Date.now();
+    setPriceTickMs(now);
+    setLastPriceUpdateAt(now);
+  }, []);
+
+  // Live fuel price wave ticks (every 5s) + periodic server market sync (every 15s)
+  useEffect(() => {
+    if (!session.authenticated && !session.isCreator) return;
+
+    const tickTimer = window.setInterval(() => {
+      const now = Date.now();
+      setPriceTickMs(now);
+      setLastPriceUpdateAt(now);
+    }, LIVE_PRICE_TICK_MS);
+
+    const syncTimer = window.setInterval(() => {
+      fetchStationsLive()
+        .then((res) => {
+          setStations((prev) => mergeStationsPreservingCoords(res.stations, prev));
+          if (res.marketPricing) {
+            setMarketPricing(res.marketPricing);
+          }
+          const now = Date.now();
+          setPriceTickMs(now);
+          setLastPriceUpdateAt(now);
+        })
+        .catch(() => {
+          // Keep current live cache on transient sync failures
+        });
+    }, 15000);
+
+    return () => {
+      window.clearInterval(tickTimer);
+      window.clearInterval(syncTimer);
+    };
+  }, [session.authenticated, session.isCreator]);
 
   if (loading || !splashDismissed) {
     return (
@@ -856,6 +1135,33 @@ export default function App() {
       />
 
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-8 sm:py-8">
+        {ipCityNotice && !adminOnly && (
+          <div
+            role="status"
+            data-testid="ip-city-detected-banner"
+            className="dz-feedback-enter mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--dz-primary)]/30 bg-[var(--dz-surface-tint)] px-5 py-3 text-xs sm:text-sm font-medium text-[var(--dz-ink)]"
+          >
+            <span>{ipCityNotice}</span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setCityPickerOpen(true)}
+                className="dz-focus rounded-lg border border-[var(--dz-border)] bg-[var(--dz-surface)] px-2.5 py-1 text-xs font-semibold text-[var(--dz-primary)] hover:border-[var(--dz-primary)]"
+              >
+                {t.locationModeCity}
+              </button>
+              <button
+                type="button"
+                aria-label={t.closeAria}
+                onClick={() => setIpCityNotice(null)}
+                className="dz-focus flex h-7 w-7 items-center justify-center rounded-lg text-[var(--dz-ink-muted)] hover:bg-[var(--dz-surface)] hover:text-[var(--dz-ink)]"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {secretAdminArmed && (
           <div
             role="status"
@@ -915,7 +1221,7 @@ export default function App() {
           {!adminOnly && activeView === 'fuel' && session.user && (
             <FuelingWorkspace
               user={session.user}
-              stations={stations}
+              stations={liveStations}
               selectedStationId={selectedStationId}
               onSelectStationId={setSelectedStationId}
               activeOrder={session.activeOrder}
@@ -925,10 +1231,12 @@ export default function App() {
               driverLocation={driverLocation}
               locationMode={locationMode}
               selectedCity={selectedCity}
+              cityCenterNonce={cityCenterNonce}
               geoPermission={geoPermission}
               locatingGps={locatingGps}
               liveGpsActive={liveGpsActive}
               gpsError={gpsError}
+              gpsErrorCode={gpsErrorCode}
               onToggleLiveGps={toggleLiveGps}
               onSelectCity={selectCityOrigin}
               onStationsResolved={mergeStationLocations}
@@ -952,22 +1260,26 @@ export default function App() {
               isGuest={session.isGuest}
               guestExpiresAt={session.guestExpiresAt}
               onUpgradeFromGuest={() => void handleLogout('register')}
+              marketMode={marketPricing.mode}
+              lastPriceUpdateAt={lastPriceUpdateAt}
             />
           )}
 
           {activeView === 'stations' && (
             <StationsDirectory
               apiKey={mapsApiKey}
-              stations={stations}
+              stations={liveStations}
               selectedStationId={selectedStationId}
               carModel={session.user?.carModel}
               driverLocation={driverLocation}
               locationMode={locationMode}
               selectedCity={selectedCity}
+              cityCenterNonce={cityCenterNonce}
               geoPermission={geoPermission}
               locatingGps={locatingGps}
               liveGpsActive={liveGpsActive}
               gpsError={gpsError}
+              gpsErrorCode={gpsErrorCode}
               onToggleLiveGps={toggleLiveGps}
               onSelectCity={selectCityOrigin}
               onClearGpsError={handleClearGpsError}
@@ -980,14 +1292,26 @@ export default function App() {
               stationsLoading={stationsLoading}
               stationsError={stationsError}
               onRetryStations={() => void handleRetryStations()}
+              marketMode={marketPricing.mode}
+              lastPriceUpdateAt={lastPriceUpdateAt}
+              stationFocusRequest={stationFocusRequest}
             />
           )}
 
           {!adminOnly && activeView === 'assistant' && (
             <AssistantAndMusicView
               user={session.user}
+              orders={mergedOrders}
+              activeOrder={session.activeOrder}
+              stations={liveStations}
+              geoPermission={geoPermission}
               selectedStationId={selectedStationId}
+              selectedCity={selectedCity}
               driverLocation={driverLocation}
+              locationMode={locationMode}
+              gpsError={gpsError}
+              gpsErrorCode={gpsErrorCode}
+              locatingGps={locatingGps}
               onSelectStationFromAssistant={handleSelectStationFromAssistant}
               onNavigateView={setActiveView}
               onToggleLiveGps={toggleLiveGps}
@@ -1010,6 +1334,14 @@ export default function App() {
             <HistoryLedger
               orders={mergedOrders}
               personalCard={session.user?.personalCard}
+              driverLocation={driverLocation}
+              locationMode={locationMode}
+              selectedCity={selectedCity}
+              geoPermission={geoPermission}
+              gpsError={gpsError}
+              gpsErrorCode={gpsErrorCode}
+              locatingGps={locatingGps}
+              onToggleLiveGps={toggleLiveGps}
               onGoToFuel={handleGoToFuel}
               onGoToCards={handleGoToCards}
               onRepeatOrder={handleRepeatOrder}
@@ -1051,12 +1383,71 @@ export default function App() {
               hasDriverAccount={hasDriver}
               adminProfileRole={session.adminProfileRole}
               onSessionUpdate={handleCreatorSessionUpdate}
-              onStationsUpdated={setStations}
+              onStationsUpdated={handleCreatorStationsUpdated}
+              onMarketPricingUpdated={handleMarketPricingUpdated}
               onSwitchToDriver={handleSwitchCreatorToDriver}
             />
           )}
         </div>
       </main>
+
+      {!adminOnly && (
+        <FloatingVeltrixAi
+          visible={activeView !== 'assistant'}
+          user={session.user}
+          orders={mergedOrders}
+          activeOrder={session.activeOrder}
+          stations={liveStations}
+          selectedStationId={selectedStationId}
+          selectedCity={selectedCity}
+          driverLocation={driverLocation}
+          locationMode={locationMode}
+          geoPermission={geoPermission}
+          gpsErrorCode={gpsErrorCode}
+          onSelectStationFromAssistant={handleSelectStationFromAssistant}
+          onNavigateView={setActiveView}
+        />
+      )}
+
+      {!adminOnly && (
+        <CityPickerModal
+          open={cityPickerOpen}
+          detectingIp={detectingIpCity}
+          gpsBlocked={
+            Boolean(gpsError) ||
+            geoPermission === 'denied' ||
+            geoPermission === 'unsupported'
+          }
+          stations={liveStations}
+          onSelectCity={(city) => {
+            cityPickerDismissedRef.current = true;
+            const gpsDeniedOrOff =
+              geoPermission === 'denied' ||
+              geoPermission === 'unsupported' ||
+              Boolean(gpsError);
+            applyCitySelection(city, {
+              persist: city !== 'all',
+              keepGpsError: city === 'all' && gpsDeniedOrOff,
+              keepNullOrigin: city === 'all' && gpsDeniedOrOff,
+            });
+          }}
+          onRetryGps={() => {
+            setCityPickerOpen(false);
+            toggleLiveGps(true);
+          }}
+          onDismiss={() => {
+            cityPickerDismissedRef.current = true;
+            setCityPickerOpen(false);
+            if (!driverLocation) {
+              applyCitySelection('all', {
+                persist: false,
+                keepGpsError: true,
+                keepNullOrigin: true,
+              });
+            }
+          }}
+        />
+      )}
     </div>
     </MusicPlayerProvider>
   );

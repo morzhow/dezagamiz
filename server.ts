@@ -25,11 +25,14 @@ import {
   sanitizeMelodyNotes,
 } from './src/lib/melodyEngine';
 import {
+  applyDynamicPricingToStations,
   calculateFuelVolume,
   calculatePersonalCardCashback,
   canAccessApp,
+  clampMarketAdjustmentUzs,
   computeBayDisplayCode,
   computeGuestExpiresAt,
+  createDefaultMarketPricingState,
   decodeEncodedPolyline,
   FUEL_META,
   formatUzbekPhone,
@@ -39,6 +42,8 @@ import {
   getNextOrderStage,
   haversineDistanceKm,
   isGuestExpired,
+  LIVE_PRICE_TICK_MS,
+  MARKET_PRICING_MODES,
   maskCardNumber,
   normalizeAdminProfileRole,
   normalizeDigits,
@@ -46,6 +51,7 @@ import {
   parseBayConfirmationInput,
   PERSONAL_CARD_CASHBACK_RATE,
   isFuelEnabledOnStation,
+  isStationCity,
   resolveCreatorRoleByCode,
   validateCardExpiry,
   validateCardNumber,
@@ -66,6 +72,8 @@ import type {
   FuelStation,
   GuestRecord,
   LinkedCard,
+  MarketPricingMode,
+  MarketPricingState,
   MelodySynthPreset,
   MusicPreferences,
   PersonalCardStyle,
@@ -93,6 +101,7 @@ interface DbState {
   guests: Record<string, GuestRecord>; // deviceToken -> GuestRecord
   guestSessions: Record<string, string>; // sessionId -> deviceToken
   stationOverrides: Record<string, StationOverride>;
+  marketPricing?: MarketPricingState;
   orders: FuelOrder[];
   events?: CreatorDemoEvent[];
   musicTracks: Record<string, PersonalTrack[]>;
@@ -196,6 +205,10 @@ function loadDb(): DbState {
               ? parsed.guestSessions
               : {},
           stationOverrides: parsed.stationOverrides || {},
+          marketPricing:
+            parsed.marketPricing && typeof parsed.marketPricing === 'object'
+              ? parsed.marketPricing
+              : createDefaultMarketPricingState(),
           orders: upgradedOrders,
           events: Array.isArray(parsed.events)
             ? parsed.events.map((ev) => ({
@@ -230,6 +243,7 @@ function loadDb(): DbState {
     guests: {},
     guestSessions: {},
     stationOverrides: {},
+    marketPricing: createDefaultMarketPricingState(),
     orders: [],
     events: [],
     musicTracks: {},
@@ -328,8 +342,37 @@ function recordDemoEvent(
   db.events = list.slice(0, 40);
 }
 
-function getLiveStations(db: DbState): FuelStation[] {
-  return UZBEKISTAN_STATIONS.map((station) => {
+function getMarketPricing(db: DbState): MarketPricingState {
+  const raw = db.marketPricing;
+  const mode: MarketPricingMode =
+    raw?.mode && MARKET_PRICING_MODES.includes(raw.mode)
+      ? raw.mode
+      : 'standard';
+  const adjustments: Partial<Record<FuelCode, number>> = {};
+  if (raw?.adjustments && typeof raw.adjustments === 'object') {
+    for (const code of ['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]) {
+      const val = Number(raw.adjustments[code]);
+      if (Number.isFinite(val) && val !== 0) {
+        adjustments[code] = clampMarketAdjustmentUzs(val);
+      }
+    }
+  }
+  return {
+    mode,
+    adjustments,
+    tickOffset:
+      typeof raw?.tickOffset === 'number' && Number.isFinite(raw.tickOffset)
+        ? Math.trunc(raw.tickOffset)
+        : 0,
+    updatedAt:
+      typeof raw?.updatedAt === 'string' && raw.updatedAt
+        ? raw.updatedAt
+        : new Date().toISOString(),
+  };
+}
+
+function getLiveStations(db: DbState, nowMs: number = Date.now()): FuelStation[] {
+  const baseStations: FuelStation[] = UZBEKISTAN_STATIONS.map((station) => {
     const override = db.stationOverrides[station.id];
     if (!override) return station;
     const isMaint = override.operationalStatus === 'maintenance';
@@ -359,6 +402,8 @@ function getLiveStations(db: DbState): FuelStation[] {
       }),
     };
   });
+
+  return applyDynamicPricingToStations(baseStations, getMarketPricing(db), nowMs);
 }
 
 function buildCreatorOverview(db: DbState): CreatorOverview {
@@ -399,6 +444,7 @@ function buildCreatorOverview(db: DbState): CreatorOverview {
     orders: sortedOrders,
     stations: getLiveStations(db),
     events: db.events || [],
+    marketPricing: getMarketPricing(db),
   };
 }
 
@@ -1110,6 +1156,94 @@ async function startServer() {
     return res.json(buildCreatorOverview(db));
   });
 
+  app.patch('/api/creator/market-pricing', (req, res) => {
+    const auth = requireCreator(req, res);
+    if (!auth) return;
+    const { db } = auth;
+    const current = getMarketPricing(db);
+    const {
+      mode,
+      adjustments,
+      stepDelta,
+      resetAdjustments,
+      bumpTick,
+    } = req.body ?? {};
+
+    const nextMode: MarketPricingMode =
+      typeof mode === 'string' &&
+      MARKET_PRICING_MODES.includes(mode as MarketPricingMode)
+        ? (mode as MarketPricingMode)
+        : current.mode;
+
+    const nextAdjustments: Partial<Record<FuelCode, number>> = resetAdjustments
+      ? {}
+      : { ...(current.adjustments || {}) };
+
+    if (!resetAdjustments && adjustments && typeof adjustments === 'object') {
+      for (const code of ['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]) {
+        if (adjustments[code] !== undefined) {
+          const clamped = clampMarketAdjustmentUzs(Number(adjustments[code]));
+          if (clamped === 0) {
+            delete nextAdjustments[code];
+          } else {
+            nextAdjustments[code] = clamped;
+          }
+        }
+      }
+    }
+
+    if (
+      stepDelta &&
+      typeof stepDelta === 'object' &&
+      Number.isFinite(Number(stepDelta.deltaUzs))
+    ) {
+      const delta = Number(stepDelta.deltaUzs);
+      const targetFuels: FuelCode[] =
+        stepDelta.fuelCode === 'all' || !stepDelta.fuelCode
+          ? ['metan', 'propan', 'ai92', 'ai95']
+          : ['metan', 'propan', 'ai92', 'ai95'].includes(
+                String(stepDelta.fuelCode),
+              )
+            ? [stepDelta.fuelCode as FuelCode]
+            : [];
+      for (const code of targetFuels) {
+        const updated = clampMarketAdjustmentUzs(
+          Number(nextAdjustments[code] ?? 0) + delta,
+        );
+        if (updated === 0) {
+          delete nextAdjustments[code];
+        } else {
+          nextAdjustments[code] = updated;
+        }
+      }
+    }
+
+    const nextTickOffset = bumpTick
+      ? (current.tickOffset || 0) + 1
+      : current.tickOffset || 0;
+
+    db.marketPricing = {
+      mode: nextMode,
+      adjustments: nextAdjustments,
+      tickOffset: nextTickOffset,
+      updatedAt: new Date().toISOString(),
+    };
+
+    recordDemoEvent(
+      db,
+      'station_update',
+      `Тарифный рынок · ${nextMode}`,
+      `Корректировка: ${
+        Object.entries(nextAdjustments)
+          .map(([k, v]) => `${k} ${v && v > 0 ? `+${v}` : v}`)
+          .join(', ') || 'базовые тарифы'
+      }`,
+    );
+
+    saveDb(db);
+    return res.json(buildCreatorOverview(db));
+  });
+
   app.post('/api/creator/events', (req, res) => {
     const auth = requireCreator(req, res);
     if (!auth) return;
@@ -1219,7 +1353,11 @@ async function startServer() {
         error: 'Доступ запрещён: требуется регистрация и привязанная банковская карта.',
       });
     }
-    res.json({ stations: getLiveStations(db) });
+    res.json({
+      stations: getLiveStations(db),
+      marketPricing: getMarketPricing(db),
+      serverTime: new Date().toISOString(),
+    });
   });
 
   function getMapsServerApiKey(): string {
@@ -1281,10 +1419,13 @@ async function startServer() {
       if (geoData?.status === 'OVER_QUERY_LIMIT' || geoData?.status === 'RESOURCE_EXHAUSTED') {
         return { entry: null, quotaExceeded: true };
       }
+      const isInUz = (latVal: number, lngVal: number) =>
+        latVal >= 37 && latVal <= 46 && lngVal >= 55 && lngVal <= 74;
+
       const first = geoData?.results?.[0];
       const lat = first?.geometry?.location?.lat;
       const lng = first?.geometry?.location?.lng;
-      if (typeof lat === 'number' && typeof lng === 'number') {
+      if (typeof lat === 'number' && typeof lng === 'number' && isInUz(lat, lng)) {
         const entry: CachedLocationEntry = {
           lat,
           lng,
@@ -1336,7 +1477,14 @@ async function startServer() {
       const place = placesData?.places?.[0];
       const lat = place?.location?.latitude;
       const lng = place?.location?.longitude;
-      if (typeof lat === 'number' && typeof lng === 'number') {
+      if (
+        typeof lat === 'number' &&
+        typeof lng === 'number' &&
+        lat >= 37 &&
+        lat <= 46 &&
+        lng >= 55 &&
+        lng <= 74
+      ) {
         const entry: CachedLocationEntry = {
           lat,
           lng,
@@ -1392,7 +1540,13 @@ async function startServer() {
 
     const results = await Promise.all(
       UZBEKISTAN_STATIONS.map(async (st) => {
-        const resolved = await geocodeAddressWithGoogle(st.geocodeQuery, apiKey);
+        let resolved = await geocodeAddressWithGoogle(st.geocodeQuery, apiKey);
+        if (!resolved.entry && !resolved.quotaExceeded) {
+          resolved = await geocodeAddressWithGoogle(
+            `${st.address}, ${st.city}, Uzbekistan`,
+            apiKey,
+          );
+        }
         return { id: st.id, ...resolved };
       }),
     );
@@ -2325,9 +2479,23 @@ async function startServer() {
       });
     }
 
-    const { stationId, bayNumber, fuelCode, amountUzs, cardId, bayCode } = req.body ?? {};
-    const liveStations = getLiveStations(db);
+    const {
+      stationId,
+      bayNumber,
+      fuelCode,
+      amountUzs,
+      cardId,
+      bayCode,
+      expectedPricePerUnit,
+    } = req.body ?? {};
+    const orderNowMs = Date.now();
+    const liveStations = getLiveStations(db, orderNowMs);
+    const prevTickStations = getLiveStations(
+      db,
+      orderNowMs - LIVE_PRICE_TICK_MS,
+    );
     const station = liveStations.find((s) => s.id === stationId);
+    const prevTickStation = prevTickStations.find((s) => s.id === stationId);
     if (!station) {
       return res.status(400).json({ error: 'Выберите станцию Veltrix' });
     }
@@ -2360,7 +2528,15 @@ async function startServer() {
         });
       }
     }
-    const pricePerUnit = station.prices[fuelKey];
+    const currentDynamicPrice = station.prices[fuelKey];
+    const prevTickDynamicPrice = prevTickStation?.prices[fuelKey];
+    const clientQuotedPrice = Number(expectedPricePerUnit);
+    const pricePerUnit =
+      Number.isFinite(clientQuotedPrice) &&
+      (clientQuotedPrice === currentDynamicPrice ||
+        clientQuotedPrice === prevTickDynamicPrice)
+        ? clientQuotedPrice
+        : currentDynamicPrice;
     if (
       !pricePerUnit ||
       !isFuelEnabledOnStation(station, fuelKey) ||
@@ -2481,6 +2657,8 @@ async function startServer() {
       attendant,
       stage: 'paid',
       etaSeconds: 4,
+      marketModeAtOrder: getMarketPricing(db).mode,
+      priceLockedAt: nowIso,
       createdAt: nowIso,
       updatedAt: nowIso,
     };
@@ -2860,6 +3038,9 @@ async function startServer() {
             typeof context?.selectedStationId === 'string'
               ? context.selectedStationId
               : undefined,
+          selectedCity: isStationCity(context?.selectedCity)
+            ? context.selectedCity
+            : 'all',
           lang: typeof context?.lang === 'string' ? context.lang : 'ru',
           tracksSummary: musicState.tracks.map((tr) => tr.title),
         },

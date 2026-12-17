@@ -35,6 +35,8 @@ import {
   composeMelodyWithAi,
   sendAssistantChatMessage,
 } from '../api/client';
+import { GeolocationStatusBar } from './GeolocationStatusBar';
+import { evaluateLocalAssistantQuery } from '../lib/assistantEngine';
 import {
   computeMelodyDurationSeconds,
   formatAudioTime,
@@ -49,15 +51,30 @@ import type {
   AssistantChatMessage,
   DriverUser,
   FuelCode,
+  FuelOrder,
+  FuelStation,
+  GeoPermissionState,
+  GpsErrorCode,
   LatLngPoint,
+  LocationSourceMode,
   MelodyNote,
   MelodySynthPreset,
   PersonalTrack,
+  StationCityFilter,
 } from '../types/dezagamiz';
 
 interface AssistantAndMusicViewProps {
   user: DriverUser | null;
+  orders?: FuelOrder[];
+  activeOrder?: FuelOrder | null;
+  stations?: FuelStation[];
+  geoPermission?: GeoPermissionState;
+  locationMode?: LocationSourceMode;
+  gpsError?: string | null;
+  gpsErrorCode?: GpsErrorCode | null;
+  locatingGps?: boolean;
   selectedStationId: string;
+  selectedCity?: StationCityFilter;
   driverLocation: LatLngPoint | null;
   onSelectStationFromAssistant: (
     stationId: string,
@@ -94,7 +111,16 @@ const INITIAL_STEP_GRID: boolean[][] = (() => {
 
 export function AssistantAndMusicView({
   user,
+  orders = [],
+  activeOrder = null,
+  stations = [],
+  geoPermission = 'unknown',
+  locationMode = 'city',
+  gpsError = null,
+  gpsErrorCode = null,
+  locatingGps = false,
   selectedStationId,
+  selectedCity = 'all',
   driverLocation,
   onSelectStationFromAssistant,
   onNavigateView,
@@ -105,6 +131,7 @@ export function AssistantAndMusicView({
     lang,
     setLang,
     localizeTrack,
+    localizeCity,
     localizeCarModel,
     localizeStationName,
   } = useI18n();
@@ -147,11 +174,12 @@ export function AssistantAndMusicView({
   ];
 
   const quickAiPrompts = [
-    t.assistantPromptGreeting,
-    t.assistantPrompt1,
+    t.aiChipTodaySpent,
+    t.aiChipMonthStats,
+    t.aiChipCheapestNearby,
+    t.aiChipSafetyRules,
     t.assistantPrompt2,
     t.assistantPrompt3,
-    t.assistantPrompt4,
   ];
 
   const quickAiScenarios: ReadonlyArray<{
@@ -308,6 +336,36 @@ export function AssistantAndMusicView({
 
     setMessages((prev) => [...prev, userMsg]);
     setChatInput('');
+
+    // Try zero-latency local analytics & intent parser first when stations/orders are queried
+    if (stations.length > 0) {
+      const localResult = evaluateLocalAssistantQuery({
+        query: clean,
+        lang,
+        user,
+        orders,
+        activeOrder,
+        stations,
+        driverLocation,
+        locationMode,
+        selectedCity,
+        selectedStationId,
+        geoPermission,
+        gpsErrorCode,
+      });
+      if (localResult) {
+        const assistantMsg: AssistantChatMessage = {
+          id: `loc-${Date.now().toString(36)}`,
+          role: 'assistant',
+          text: localResult.reply,
+          createdAt: new Date().toISOString(),
+          actions: localResult.actions,
+        };
+        setMessages((prev) => [...prev, assistantMsg]);
+        return;
+      }
+    }
+
     setSendingChat(true);
 
     try {
@@ -316,6 +374,7 @@ export function AssistantAndMusicView({
         history: historyPayload,
         context: {
           selectedStationId,
+          selectedCity,
           driverLocation,
           lang,
         },
@@ -531,6 +590,20 @@ export function AssistantAndMusicView({
                   {t.assistantSubtitle}
                   {user ? ` · ${localizeCarModel(user.carModel)} (${user.plateNumber})` : ''}
                 </p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                  <span
+                    data-testid="assistant-active-city-badge"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--dz-primary)]/25 bg-[var(--dz-surface-tint)] px-2 py-0.5 text-[11px] font-semibold text-[var(--dz-primary)] dark:text-[#60A5FA]"
+                  >
+                    <MapPin className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span>
+                      {t.assistantActiveCityLabel}:{' '}
+                      {selectedCity === 'all'
+                        ? t.assistantAllCitiesLabel
+                        : localizeCity(selectedCity)}
+                    </span>
+                  </span>
+                </div>
               </div>
             </div>
 
@@ -541,6 +614,21 @@ export function AssistantAndMusicView({
             >
               {t.assistantClearBtn}
             </button>
+          </div>
+
+          <div className="mt-3">
+            <GeolocationStatusBar
+              driverLocation={driverLocation}
+              locationMode={locationMode}
+              selectedCity={selectedCity}
+              geoPermission={geoPermission}
+              gpsError={gpsError}
+              gpsErrorCode={gpsErrorCode}
+              locatingGps={locatingGps}
+              onRetryGps={onToggleLiveGps ? () => onToggleLiveGps(true) : undefined}
+              compact
+              testId="assistant-geo-status-bar"
+            />
           </div>
 
           {/* Categorized Quick Scenarios */}
@@ -659,6 +747,7 @@ export function AssistantAndMusicView({
                       <div className="mt-3 flex flex-wrap gap-2 border-t border-[var(--dz-border)] pt-2.5">
                         {msg.actions.map((act, idx) => {
                           if (act.type === 'select_station') {
+                            const isRoute = act.actionKind === 'route';
                             return (
                               <button
                                 key={`${act.stationId}-${idx}`}
@@ -667,14 +756,23 @@ export function AssistantAndMusicView({
                                   onSelectStationFromAssistant(
                                     act.stationId,
                                     act.fuelCode,
-                                    act.navigateTo || 'fuel',
+                                    act.navigateTo || (isRoute ? 'fuel' : 'stations'),
                                   )
                                 }
-                                className="dz-focus inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[var(--dz-primary)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--dz-primary-hover)]"
+                                className={`dz-focus inline-flex min-h-[36px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
+                                  isRoute
+                                    ? 'bg-[var(--dz-primary)] text-white hover:bg-[var(--dz-primary-hover)]'
+                                    : 'border border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] text-[var(--dz-primary)] hover:bg-[var(--dz-primary)] hover:text-white'
+                                }`}
                               >
-                                <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+                                {isRoute ? (
+                                  <Navigation className="h-3.5 w-3.5" aria-hidden="true" />
+                                ) : (
+                                  <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+                                )}
                                 <span>
-                                  {localizeStationName(act.stationId, act.stationName) ||
+                                  {act.label ||
+                                    localizeStationName(act.stationId, act.stationName) ||
                                     t.assistantActionOpenStation}
                                 </span>
                               </button>

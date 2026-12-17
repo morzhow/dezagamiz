@@ -7,9 +7,13 @@ import type {
   DriverVehicle,
   FuelCode,
   FuelOrder,
+  FuelPriceSnapshot,
   FuelStation,
   LatLngPoint,
   LinkedCard,
+  MarketPricingMode,
+  MarketPricingState,
+  NearbyPlaceItem,
   OperationFilterType,
   OrderStage,
   PersonalCardTier,
@@ -18,6 +22,8 @@ import type {
   StationCity,
   StationCityFilter,
   StationQueueLevel,
+  StationSearchMatchReason,
+  StationSearchMatchTier,
   StationSortMode,
   UnifiedOperationItem,
 } from '../types/dezagamiz';
@@ -576,6 +582,15 @@ export function rankStationsBestNearby(
     vehicleCarModel,
   );
   ranked.sort((a, b) => {
+    const aMaint = a.operationalStatus === 'maintenance' ? 1 : 0;
+    const bMaint = b.operationalStatus === 'maintenance' ? 1 : 0;
+    if (aMaint !== bMaint) return aMaint - bMaint;
+    if (a.supportsSelectedFuel !== b.supportsSelectedFuel) {
+      return a.supportsSelectedFuel ? -1 : 1;
+    }
+    if (a.hasAvailableBayForFuel !== b.hasAvailableBayForFuel) {
+      return a.hasAvailableBayForFuel ? -1 : 1;
+    }
     const scoreDiff = (b.bestScore ?? 0) - (a.bestScore ?? 0);
     if (scoreDiff !== 0) return scoreDiff;
     const distA = a.straightDistanceKm ?? a.distanceKm;
@@ -601,16 +616,230 @@ export function getStationMinPrice(
   return enabledPrices.length > 0 ? Math.min(...enabledPrices) : Number.POSITIVE_INFINITY;
 }
 
+const CYR_TO_LATIN: Record<string, string> = {
+  а: 'a', б: 'b', в: 'v', г: 'g', ғ: 'g', д: 'd', е: 'e', ё: 'e',
+  ж: 'j', з: 'z', и: 'i', й: 'y', к: 'k', қ: 'q', л: 'l', м: 'm',
+  н: 'n', о: 'o', ө: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u',
+  ү: 'u', ў: 'o', ф: 'f', х: 'x', ҳ: 'h', ц: 's', ч: 'ch', ш: 'sh',
+  щ: 'sh', ъ: '', ы: 'i', ь: '', э: 'e', ю: 'yu', я: 'ya',
+  і: 'i', ә: 'a', ң: 'n', һ: 'h',
+};
+
+export function normalizeSearchText(input: string): string {
+  return input
+    .toLowerCase()
+    .replace(/[’'`ʻʼ]/g, '')
+    .replace(/o['’`ʻ]?/gi, (m) => (m.length > 1 ? 'o' : m))
+    .replace(/g['’`ʻ]?/gi, (m) => (m.length > 1 ? 'g' : m))
+    .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
+    .replace(/[-_]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function toSearchLatin(input: string): string {
+  const norm = normalizeSearchText(input);
+  let out = '';
+  for (const ch of norm) {
+    out += CYR_TO_LATIN[ch] ?? ch;
+  }
+  return out
+    .replace(/kh/g, 'x')
+    .replace(/ph/g, 'f')
+    .replace(/ts/g, 's')
+    .replace(/ya/g, 'a')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const CITY_SEARCH_ALIASES: Record<StationCity, string[]> = {
+  Ташкент: ['ташкент', 'toshkent', 'tashkent', 'taskent'],
+  Самарканд: ['самарканд', 'samarqand', 'samarkand', 'semarkand'],
+  Бухара: ['бухара', 'buxoro', 'bukhara', 'buhara'],
+  Фергана: ['фергана', 'фаргона', 'fargona', 'fergana', 'fergan'],
+};
+
+const FUEL_SEARCH_ALIASES: Record<FuelCode, string[]> = {
+  metan: ['метан', 'metan', 'cng', 'agnks', 'агнкс', 'агткш', 'газ', 'gaz'],
+  propan: ['пропан', 'propan', 'lpg', 'газ', 'gaz'],
+  ai92: ['аи92', 'аи 92', 'ai92', 'ai 92', '92', 'бензин', 'benzin', 'petrol'],
+  ai95: ['аи95', 'аи 95', 'ai95', 'ai 95', '95', 'бензин', 'benzin', 'petrol'],
+};
+
+export function detectQueryFuelHints(query: string): FuelCode[] {
+  const qNorm = normalizeSearchText(query);
+  const qLat = toSearchLatin(query);
+  const matched: FuelCode[] = [];
+  for (const code of ['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]) {
+    const hit = FUEL_SEARCH_ALIASES[code].some(
+      (alias) => qNorm.includes(alias) || qLat.includes(toSearchLatin(alias)),
+    );
+    if (hit) matched.push(code);
+  }
+  return matched;
+}
+
+export function detectQueryCityHints(query: string): StationCity[] {
+  const qNorm = normalizeSearchText(query);
+  const qLat = toSearchLatin(query);
+  const matched: StationCity[] = [];
+  for (const city of Object.keys(CITY_SEARCH_ALIASES) as StationCity[]) {
+    const hit = CITY_SEARCH_ALIASES[city].some(
+      (alias) =>
+        qNorm.includes(alias) ||
+        qLat.includes(toSearchLatin(alias)) ||
+        (alias.length >= 4 && qLat.length >= 4 && alias.startsWith(qLat)),
+    );
+    if (hit) matched.push(city);
+  }
+  return matched;
+}
+
+export function evaluateStationSearchMatch(
+  station: FuelStation,
+  query: string,
+  extraLocalizedText?: string,
+  queryCitiesHint?: readonly StationCity[],
+): {
+  tier: StationSearchMatchTier | 'none';
+  score: number;
+  reason: StationSearchMatchReason | null;
+} {
+  const qNorm = normalizeSearchText(query);
+  const qLat = toSearchLatin(query);
+  if (!qNorm) return { tier: 'none', score: 0, reason: null };
+
+  const tokensNorm = qNorm.split(' ').filter(Boolean);
+  const tokensLat = qLat.split(' ').filter(Boolean);
+
+  const nameNorm = normalizeSearchText(station.name);
+  const nameLat = toSearchLatin(station.name);
+  const cityAliases = CITY_SEARCH_ALIASES[station.city] || [];
+  const cityNorm = `${normalizeSearchText(station.city)} ${cityAliases.join(' ')}`;
+  const cityLat = `${toSearchLatin(station.city)} ${cityAliases.map(toSearchLatin).join(' ')}`;
+  const addrNorm = normalizeSearchText(
+    `${station.address} ${station.formattedAddress || ''} ${station.geocodeQuery || ''} ${extraLocalizedText || ''}`,
+  );
+  const addrLat = toSearchLatin(
+    `${station.address} ${station.formattedAddress || ''} ${station.geocodeQuery || ''} ${extraLocalizedText || ''}`,
+  );
+
+  const enabledFuelCodes = (['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]).filter(
+    (code) => typeof station.prices[code] === 'number' && isFuelEnabledOnStation(station, code),
+  );
+  const fuelTokensNorm = enabledFuelCodes.flatMap((c) => FUEL_SEARCH_ALIASES[c]).join(' ');
+  const fuelTokensLat = toSearchLatin(fuelTokensNorm);
+
+  const combinedNorm = `${nameNorm} ${cityNorm} ${addrNorm} ${fuelTokensNorm}`;
+  const combinedLat = `${nameLat} ${cityLat} ${addrLat} ${fuelTokensLat}`;
+
+  const tokenMatchesExact = (tN: string, tL: string): boolean => {
+    if (combinedNorm.includes(tN)) return true;
+    if (tL.length >= 2 && combinedLat.includes(tL)) return true;
+    return false;
+  };
+
+  // 1. Exact full phrase matches (highest precedence)
+  if (nameNorm.includes(qNorm) || (qLat.length >= 2 && nameLat.includes(qLat))) {
+    const startsBonus = nameNorm.startsWith(qNorm) || nameLat.startsWith(qLat) ? 35 : 0;
+    return { tier: 'exact', score: 300 + startsBonus, reason: 'exact_name' };
+  }
+  if (cityNorm.includes(qNorm) || (qLat.length >= 2 && cityLat.includes(qLat))) {
+    return { tier: 'exact', score: 260, reason: 'exact_city' };
+  }
+  if (addrNorm.includes(qNorm) || (qLat.length >= 2 && addrLat.includes(qLat))) {
+    return { tier: 'exact', score: 240, reason: 'exact_address' };
+  }
+
+  // 2. All query tokens match across name/city/address/enabled fuel
+  const allTokensMatch =
+    tokensNorm.length > 0 &&
+    tokensNorm.every((tN, idx) => tokenMatchesExact(tN, tokensLat[idx] || tN));
+  if (allTokensMatch) {
+    const queryFuels = detectQueryFuelHints(query);
+    const fuelOnlyExact =
+      queryFuels.length > 0 &&
+      queryFuels.every((f) => enabledFuelCodes.includes(f));
+    return {
+      tier: 'exact',
+      score: fuelOnlyExact ? 225 : 230,
+      reason: fuelOnlyExact ? 'exact_fuel' : 'exact_address',
+    };
+  }
+
+  // 3. Similar matches: partial token overlap, prefix stems (>=3 chars), same city, or similar fuel
+  let partialTokenHits = 0;
+  for (let i = 0; i < tokensNorm.length; i++) {
+    const tN = tokensNorm[i];
+    const tL = tokensLat[i] || tN;
+    if (tokenMatchesExact(tN, tL)) {
+      partialTokenHits += 2;
+      continue;
+    }
+    const stem = tL.length >= 4 ? tL.slice(0, Math.max(3, tL.length - 1)) : tL;
+    if (stem.length >= 3 && combinedLat.includes(stem)) {
+      partialTokenHits += 1;
+    }
+  }
+  if (partialTokenHits > 0) {
+    return {
+      tier: 'similar',
+      score: 140 + partialTokenHits * 15,
+      reason: 'similar_text',
+    };
+  }
+
+  if (queryCitiesHint && queryCitiesHint.includes(station.city)) {
+    return { tier: 'similar', score: 120, reason: 'similar_city' };
+  }
+
+  const queryFuels = detectQueryFuelHints(query);
+  if (queryFuels.length > 0 && queryFuels.some((f) => enabledFuelCodes.includes(f))) {
+    return { tier: 'similar', score: 110, reason: 'similar_fuel' };
+  }
+
+  return { tier: 'none', score: 0, reason: null };
+}
+
 export function filterStationsByQuery(
   stations: FuelStation[],
   query: string,
+  extraLocalizedById?: Record<string, string>,
 ): FuelStation[] {
-  const q = query.trim().toLowerCase();
+  const q = normalizeSearchText(query);
   if (!q) return stations;
-  return stations.filter((station) => {
-    const haystack = `${station.name} ${station.city} ${station.address} ${station.geocodeQuery || ''}`.toLowerCase();
-    return haystack.includes(q);
+
+  // Identify cities of exact hits so similar stations in the same city stay visible right behind exact hits
+  const exactCities = new Set<StationCity>(detectQueryCityHints(query));
+  const preliminary = stations.map((st) => {
+    const res = evaluateStationSearchMatch(st, query, extraLocalizedById?.[st.id]);
+    if (res.tier === 'exact') exactCities.add(st.city);
+    return { st, res };
   });
+
+  const hintCities = Array.from(exactCities);
+  const matched = preliminary
+    .map(({ st, res }) => {
+      if (res.tier !== 'none') return { st, res };
+      if (hintCities.includes(st.city)) {
+        return {
+          st,
+          res: { tier: 'similar' as const, score: 100, reason: 'similar_city' as const },
+        };
+      }
+      return { st, res };
+    })
+    .filter(({ res }) => res.tier !== 'none');
+
+  matched.sort((a, b) => {
+    const tierA = a.res.tier === 'exact' ? 2 : 1;
+    const tierB = b.res.tier === 'exact' ? 2 : 1;
+    if (tierA !== tierB) return tierB - tierA;
+    if (a.res.score !== b.res.score) return b.res.score - a.res.score;
+    return 0;
+  });
+
+  return matched.map(({ st }) => st);
 }
 
 export function rankStationsWithMode(
@@ -649,6 +878,12 @@ export function rankStationsWithMode(
       const aFav = favSet.has(a.id) ? 1 : 0;
       const bFav = favSet.has(b.id) ? 1 : 0;
       if (aFav !== bFav) return bFav - aFav;
+      const aMaint = a.operationalStatus === 'maintenance' ? 1 : 0;
+      const bMaint = b.operationalStatus === 'maintenance' ? 1 : 0;
+      if (aMaint !== bMaint) return aMaint - bMaint;
+      if (a.supportsSelectedFuel !== b.supportsSelectedFuel) {
+        return a.supportsSelectedFuel ? -1 : 1;
+      }
       const scoreDiff = (b.bestScore ?? 0) - (a.bestScore ?? 0);
       if (scoreDiff !== 0) return scoreDiff;
       const distA = a.straightDistanceKm ?? a.distanceKm;
@@ -658,6 +893,136 @@ export function rankStationsWithMode(
     return ranked;
   }
   return rankStationsByProximity(origin, stations, fuelFilter, vehicleCarModel);
+}
+
+export function searchAndRankStations(params: {
+  origin: LatLngPoint | null;
+  stations: FuelStation[];
+  query?: string;
+  fuelFilter?: FuelCode | 'all';
+  sortMode?: StationSortMode;
+  vehicleCarModel?: string | null;
+  favoriteStationIds?: readonly string[];
+  onlyNoQueue?: boolean;
+  onlyFreeBays?: boolean;
+  onlyFavorites?: boolean;
+  localizedTextById?: Record<string, string>;
+}): RankedStation[] {
+  const {
+    origin,
+    stations,
+    query = '',
+    fuelFilter = 'all',
+    sortMode = 'best_nearby',
+    vehicleCarModel = null,
+    favoriteStationIds = [],
+    onlyNoQueue = false,
+    onlyFreeBays = false,
+    onlyFavorites = false,
+    localizedTextById,
+  } = params;
+
+  const baseRanked = rankStationsWithMode(
+    origin,
+    stations,
+    fuelFilter,
+    sortMode,
+    vehicleCarModel,
+    favoriteStationIds,
+  );
+
+  const favSet = new Set(favoriteStationIds);
+  const filtered = baseRanked.filter((st) => {
+    if (fuelFilter !== 'all' && !isFuelEnabledOnStation(st, fuelFilter)) {
+      return false;
+    }
+    if (onlyFavorites && !favSet.has(st.id)) {
+      return false;
+    }
+    if (onlyNoQueue) {
+      const opStatus = st.operationalStatus || 'open';
+      if (opStatus !== 'open' || getEffectiveQueueLevel(st) !== 'low') {
+        return false;
+      }
+    }
+    if (onlyFreeBays) {
+      if (st.operationalStatus === 'maintenance' || st.freeBaysForFuel <= 0) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  const qNorm = normalizeSearchText(query);
+  if (!qNorm) return filtered;
+
+  const exactCities = new Set<StationCity>(detectQueryCityHints(query));
+  const preliminary = filtered.map((st, baseIdx) => {
+    const match = evaluateStationSearchMatch(st, query, localizedTextById?.[st.id]);
+    if (match.tier === 'exact') exactCities.add(st.city);
+    return { st, baseIdx, match };
+  });
+
+  const hintCities = Array.from(exactCities);
+  const scored = preliminary
+    .map(({ st, baseIdx, match }) => {
+      let resolved = match;
+      if (resolved.tier === 'none' && hintCities.includes(st.city)) {
+        resolved = { tier: 'similar', score: 100, reason: 'similar_city' };
+      }
+      if (resolved.tier === 'none') return null;
+      return {
+        baseIdx,
+        station: {
+          ...st,
+          searchMatchTier: resolved.tier,
+          searchMatchReason: resolved.reason || undefined,
+          searchMatchScore: resolved.score,
+        } as RankedStation,
+      };
+    })
+    .filter((item): item is { baseIdx: number; station: RankedStation } => item !== null);
+
+  // Strict top-first ordering: exact > similar -> relevance tier -> active sort order (distance / bestScore / price)
+  scored.sort((a, b) => {
+    const aExact = a.station.searchMatchTier === 'exact' ? 1 : 0;
+    const bExact = b.station.searchMatchTier === 'exact' ? 1 : 0;
+    if (aExact !== bExact) return bExact - aExact;
+
+    const scoreBucketA = Math.floor((a.station.searchMatchScore ?? 0) / 20);
+    const scoreBucketB = Math.floor((b.station.searchMatchScore ?? 0) / 20);
+    if (scoreBucketA !== scoreBucketB) return scoreBucketB - scoreBucketA;
+
+    return a.baseIdx - b.baseIdx;
+  });
+
+  return scored.map((item) => item.station);
+}
+
+export function prioritizeNearbyPlaces(
+  places: NearbyPlaceItem[],
+  query: string = '',
+  fuelFilter: FuelCode | 'all' = 'all',
+): NearbyPlaceItem[] {
+  const qNorm = normalizeSearchText(query);
+  const qLat = toSearchLatin(query);
+  if (!qNorm && fuelFilter === 'all') return places;
+
+  return [...places].sort((a, b) => {
+    if (qNorm) {
+      const hayA = `${normalizeSearchText(`${a.name} ${a.primaryTypeLabel} ${a.address}`)} ${toSearchLatin(`${a.name} ${a.primaryTypeLabel} ${a.address}`)}`;
+      const hayB = `${normalizeSearchText(`${b.name} ${b.primaryTypeLabel} ${b.address}`)} ${toSearchLatin(`${b.name} ${b.primaryTypeLabel} ${b.address}`)}`;
+      const hitA = hayA.includes(qNorm) || (qLat.length >= 2 && hayA.includes(qLat)) ? 1 : 0;
+      const hitB = hayB.includes(qNorm) || (qLat.length >= 2 && hayB.includes(qLat)) ? 1 : 0;
+      if (hitA !== hitB) return hitB - hitA;
+    }
+    if (fuelFilter !== 'all') {
+      const gasA = a.category === 'gas_station' ? 1 : 0;
+      const gasB = b.category === 'gas_station' ? 1 : 0;
+      if (gasA !== gasB) return gasB - gasA;
+    }
+    return a.distanceKm - b.distanceKm;
+  });
 }
 
 export function findNearestStationForFuel(
@@ -1000,6 +1365,186 @@ export function filterStationsByCity(
   return stations.filter((station) => station.city === cityFilter);
 }
 
+export const SELECTED_CITY_STORAGE_KEY = 'veltrix_selected_city_v1';
+
+export function isStationCity(value: unknown): value is StationCity {
+  return (
+    value === 'Ташкент' ||
+    value === 'Самарканд' ||
+    value === 'Бухара' ||
+    value === 'Фергана'
+  );
+}
+
+export function loadSavedSelectedCity(): StationCity | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    const raw = window.localStorage.getItem(SELECTED_CITY_STORAGE_KEY);
+    return isStationCity(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveSelectedCity(city: StationCity | null): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    if (city && isStationCity(city)) {
+      window.localStorage.setItem(SELECTED_CITY_STORAGE_KEY, city);
+    } else {
+      window.localStorage.removeItem(SELECTED_CITY_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage quota / privacy errors
+  }
+}
+
+export function matchIpGeoToCity(payload: {
+  city?: unknown;
+  region?: unknown;
+  countryCode?: unknown;
+  lat?: unknown;
+  lng?: unknown;
+}): StationCity | null {
+  const cityText = `${typeof payload.city === 'string' ? payload.city : ''} ${
+    typeof payload.region === 'string' ? payload.region : ''
+  }`
+    .trim()
+    .toLowerCase();
+
+  if (
+    cityText.includes('fergana') ||
+    cityText.includes('fargona') ||
+    cityText.includes("farg'ona") ||
+    cityText.includes('ферган') ||
+    cityText.includes('margilan') ||
+    cityText.includes('маргилан') ||
+    cityText.includes('kokand') ||
+    cityText.includes('коканд')
+  ) {
+    return 'Фергана';
+  }
+  if (
+    cityText.includes('samarkand') ||
+    cityText.includes('samarqand') ||
+    cityText.includes('самарканд')
+  ) {
+    return 'Самарканд';
+  }
+  if (
+    cityText.includes('bukhara') ||
+    cityText.includes('buxoro') ||
+    cityText.includes('бухар')
+  ) {
+    return 'Бухара';
+  }
+  if (
+    cityText.includes('tashkent') ||
+    cityText.includes('toshkent') ||
+    cityText.includes('ташкент')
+  ) {
+    return 'Ташкент';
+  }
+
+  const lat = Number(payload.lat);
+  const lng = Number(payload.lng);
+  const countryCode =
+    typeof payload.countryCode === 'string'
+      ? payload.countryCode.trim().toUpperCase()
+      : '';
+  const inUzbekistanBox =
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    lat >= 37 &&
+    lat <= 46 &&
+    lng >= 55 &&
+    lng <= 74;
+
+  if (countryCode === 'UZ' && Number.isFinite(lat) && Number.isFinite(lng)) {
+    return detectClosestCity({ lat, lng });
+  }
+  if (inUzbekistanBox) {
+    return detectClosestCity({ lat, lng });
+  }
+  return null;
+}
+
+export async function detectCityByIp(
+  timeoutMs: number = 2500,
+): Promise<{ city: StationCity | null; source: 'ipwho' | 'ipapi' | 'none' }> {
+  const tryFetchJson = async (url: string): Promise<Record<string, unknown> | null> => {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer =
+      ctrl && typeof setTimeout !== 'undefined'
+        ? setTimeout(() => ctrl.abort(), timeoutMs)
+        : null;
+    try {
+      const res = await fetch(url, {
+        signal: ctrl?.signal,
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) return null;
+      const json = (await res.json()) as Record<string, unknown>;
+      return json && typeof json === 'object' ? json : null;
+    } catch {
+      return null;
+    } finally {
+      if (timer !== null) clearTimeout(timer);
+    }
+  };
+
+  // 1. ipwho.is
+  const ipwho = await tryFetchJson('https://ipwho.is/');
+  if (ipwho && ipwho.success !== false) {
+    const matched = matchIpGeoToCity({
+      city: ipwho.city,
+      region: ipwho.region,
+      countryCode: ipwho.country_code,
+      lat: ipwho.latitude,
+      lng: ipwho.longitude,
+    });
+    if (matched) {
+      return { city: matched, source: 'ipwho' };
+    }
+  }
+
+  // 2. ipapi.co fallback
+  const ipapi = await tryFetchJson('https://ipapi.co/json/');
+  if (ipapi && !ipapi.error) {
+    const matched = matchIpGeoToCity({
+      city: ipapi.city,
+      region: ipapi.region,
+      countryCode: ipapi.country_code,
+      lat: ipapi.latitude,
+      lng: ipapi.longitude,
+    });
+    if (matched) {
+      return { city: matched, source: 'ipapi' };
+    }
+  }
+
+  return { city: null, source: 'none' };
+}
+
+export function mergeStationsPreservingCoords(
+  incoming: FuelStation[],
+  existing: FuelStation[],
+): FuelStation[] {
+  if (!existing.length) return incoming;
+  const byId = new Map(existing.map((s) => [s.id, s]));
+  return incoming.map((st) => {
+    const prev = byId.get(st.id);
+    if (!prev) return st;
+    return {
+      ...st,
+      lat: typeof st.lat === 'number' ? st.lat : prev.lat,
+      lng: typeof st.lng === 'number' ? st.lng : prev.lng,
+      placeId: st.placeId ?? prev.placeId,
+      formattedAddress: st.formattedAddress ?? prev.formattedAddress,
+    };
+  });
+}
+
 const MAX_MERCATOR_LAT = 85.05112878;
 
 export function clampMercatorLat(lat: number): number {
@@ -1280,6 +1825,35 @@ export function formatLocationAge(
     kk: `${hours} сағ бұрын`,
     tr: `${hours} sa önce`,
   }[lang];
+}
+
+export function formatExactClockTime(
+  updatedAt: number | undefined,
+  lang: 'ru' | 'uz' | 'en' | 'kk' | 'tr' = 'ru',
+): string {
+  if (typeof updatedAt !== 'number' || !Number.isFinite(updatedAt)) {
+    return '—';
+  }
+  const locale =
+    lang === 'uz'
+      ? 'uz-UZ'
+      : lang === 'en'
+        ? 'en-GB'
+        : lang === 'kk'
+          ? 'kk-KZ'
+          : lang === 'tr'
+            ? 'tr-TR'
+            : 'ru-RU';
+  try {
+    return new Intl.DateTimeFormat(locale, {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    }).format(new Date(updatedAt));
+  } catch {
+    const d = new Date(updatedAt);
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+  }
 }
 
 export function formatSpeedKmh(
@@ -2170,4 +2744,183 @@ export function filterPersonalCardTransactions(
   });
 }
 
+export const LIVE_PRICE_TICK_MS = 5000;
 
+export const MARKET_PRICING_MODES: readonly MarketPricingMode[] = [
+  'standard',
+  'winter_peak',
+  'night_tariff',
+  'discount',
+];
+
+export const UZBEKISTAN_FUEL_BOUNDS: Record<
+  FuelCode,
+  { min: number; max: number }
+> = {
+  metan: { min: 4800, max: 7200 },
+  propan: { min: 7400, max: 10800 },
+  ai92: { min: 11000, max: 14900 },
+  ai95: { min: 15800, max: 20800 },
+};
+
+export const MARKET_MODE_FUEL_MULTIPLIERS: Record<
+  MarketPricingMode,
+  Record<FuelCode, number>
+> = {
+  standard: {
+    metan: 1.0,
+    propan: 1.0,
+    ai92: 1.0,
+    ai95: 1.0,
+  },
+  winter_peak: {
+    metan: 1.075,
+    propan: 1.055,
+    ai92: 1.02,
+    ai95: 1.025,
+  },
+  night_tariff: {
+    metan: 0.955,
+    propan: 0.965,
+    ai92: 0.98,
+    ai95: 0.98,
+  },
+  discount: {
+    metan: 0.94,
+    propan: 0.95,
+    ai92: 0.96,
+    ai95: 0.965,
+  },
+};
+
+export function createDefaultMarketPricingState(
+  nowIso: string = new Date().toISOString(),
+): MarketPricingState {
+  return {
+    mode: 'standard',
+    adjustments: {},
+    tickOffset: 0,
+    updatedAt: nowIso,
+  };
+}
+
+export function roundToNearest50(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round(value / 50) * 50;
+}
+
+export function getPriceTickBucket(
+  nowMs: number = Date.now(),
+  tickOffset: number = 0,
+): number {
+  const safeNow = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const safeOffset = Number.isFinite(tickOffset) ? Math.trunc(tickOffset) : 0;
+  return Math.floor(safeNow / LIVE_PRICE_TICK_MS) + safeOffset;
+}
+
+function hashPricingSeed(seed: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash ^= seed.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+const LIVE_WAVE_STEPS = [-2, -1, 1, 2, 1, -1] as const;
+
+export function computeDynamicFuelSnapshot(params: {
+  stationId: string;
+  fuelCode: FuelCode;
+  basePrice: number;
+  marketPricing?: MarketPricingState | null;
+  nowMs?: number;
+}): FuelPriceSnapshot {
+  const {
+    stationId,
+    fuelCode,
+    basePrice,
+    marketPricing,
+    nowMs = Date.now(),
+  } = params;
+  const cleanBase = Math.max(0, roundToNearest50(basePrice));
+  const mode: MarketPricingMode =
+    marketPricing?.mode &&
+    MARKET_PRICING_MODES.includes(marketPricing.mode)
+      ? marketPricing.mode
+      : 'standard';
+
+  const bounds = UZBEKISTAN_FUEL_BOUNDS[fuelCode];
+  const multiplier = MARKET_MODE_FUEL_MULTIPLIERS[mode][fuelCode];
+  const manualAdj = roundToNearest50(
+    Number(marketPricing?.adjustments?.[fuelCode] ?? 0),
+  );
+  const bucket = getPriceTickBucket(nowMs, marketPricing?.tickOffset ?? 0);
+  const phase = hashPricingSeed(`${stationId}:${fuelCode}`) % LIVE_WAVE_STEPS.length;
+  const waveIndex =
+    ((bucket + phase) % LIVE_WAVE_STEPS.length + LIVE_WAVE_STEPS.length) %
+    LIVE_WAVE_STEPS.length;
+  const waveStep = LIVE_WAVE_STEPS[waveIndex];
+  const waveUnit = fuelCode === 'metan' || fuelCode === 'propan' ? 50 : 100;
+  const liveWaveDelta = waveStep * waveUnit;
+
+  const rawComputed = roundToNearest50(
+    cleanBase * multiplier + manualAdj + liveWaveDelta,
+  );
+  const price = Math.max(bounds.min, Math.min(bounds.max, rawComputed));
+  const deltaUzs = price - cleanBase;
+  const deltaPct =
+    cleanBase > 0 ? Math.round((deltaUzs / cleanBase) * 1000) / 10 : 0;
+  const trend: FuelPriceSnapshot['trend'] =
+    deltaUzs > 0 ? 'up' : deltaUzs < 0 ? 'down' : 'flat';
+
+  return {
+    price,
+    basePrice: cleanBase,
+    deltaUzs,
+    deltaPct,
+    trend,
+  };
+}
+
+export function applyDynamicPricingToStations(
+  stations: readonly FuelStation[],
+  marketPricing?: MarketPricingState | null,
+  nowMs: number = Date.now(),
+): FuelStation[] {
+  return stations.map((station) => {
+    const baselineSource = station.basePrices ?? station.prices;
+    const basePrices: Partial<Record<FuelCode, number>> = {};
+    const livePrices: Partial<Record<FuelCode, number>> = {};
+    const priceSnapshots: Partial<Record<FuelCode, FuelPriceSnapshot>> = {};
+
+    (['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]).forEach((code) => {
+      const base = baselineSource[code];
+      if (typeof base !== 'number' || !Number.isFinite(base) || base <= 0) {
+        return;
+      }
+      basePrices[code] = base;
+      const snap = computeDynamicFuelSnapshot({
+        stationId: station.id,
+        fuelCode: code,
+        basePrice: base,
+        marketPricing,
+        nowMs,
+      });
+      livePrices[code] = snap.price;
+      priceSnapshots[code] = snap;
+    });
+
+    return {
+      ...station,
+      basePrices,
+      prices: livePrices,
+      priceSnapshots,
+    };
+  });
+}
+
+export function clampMarketAdjustmentUzs(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(-1500, Math.min(1500, roundToNearest50(value)));
+}

@@ -486,7 +486,7 @@ export function ShowcaseView({
             </div>
 
             {/* Right visual stage card */}
-            <div className="flex flex-col justify-between overflow-hidden rounded-2xl border border-[#27272A] bg-[#18181B] text-white lg:col-span-5">
+            <div className="flex flex-col justify-between overflow-hidden rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] text-[var(--dz-ink)] shadow-[var(--dz-shadow-sm)] lg:col-span-5">
               <div className="relative h-72 w-full overflow-hidden bg-[#09090B] sm:h-80">
                 {slideIndex === 2 ? (
                   <div className="flex h-full w-full flex-col items-center justify-center bg-[#09090B] px-6 pb-14">
@@ -511,20 +511,20 @@ export function ShowcaseView({
                 )}
                 <div
                   aria-hidden="true"
-                  className="absolute inset-0 bg-gradient-to-t from-[#18181B] via-[#18181B]/35 to-transparent"
+                  className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent"
                 />
                 <div className="absolute bottom-5 left-6 right-6">
                   <div className="font-mono-tabular text-3xl font-bold text-white sm:text-4xl">
                     {currentSlide.keyMetricValue}
                   </div>
-                  <div className="mt-1 text-sm font-medium text-zinc-300">
+                  <div className="mt-1 text-sm font-medium text-zinc-200">
                     {currentSlide.keyMetricLabel}
                   </div>
                 </div>
               </div>
 
-              <div className="space-y-3 p-6">
-                <div className="text-xs font-semibold text-zinc-400">
+              <div className="space-y-3 border-t border-[var(--dz-border)] p-6">
+                <div className="text-xs font-semibold text-[var(--dz-ink-secondary)]">
                   {t.showcaseTabSlides}
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -539,8 +539,8 @@ export function ShowcaseView({
                           : ''
                       } ${
                         idx === slideIndex
-                          ? 'border-white bg-white text-[#0F172A]'
-                          : 'border-[#27272A] bg-[#27272A]/60 text-zinc-300 hover:bg-[#27272A]'
+                          ? 'border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white'
+                          : 'border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] text-[var(--dz-ink)] hover:border-[var(--dz-primary)]'
                       }`}
                     >
                       <span className="font-mono-tabular opacity-75">
@@ -812,13 +812,13 @@ export function ShowcaseView({
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-[#27272A] bg-[#18181B] p-5 text-white">
-                <div className="text-xs font-semibold text-zinc-400">
+              <div className="rounded-2xl border border-[var(--dz-primary)]/30 bg-[var(--dz-surface-tint)] p-5 text-[var(--dz-ink)]">
+                <div className="text-xs font-semibold text-[var(--dz-ink-secondary)]">
                   {t.showcaseOutTotalBenefit}
                 </div>
                 <div
                   data-testid="yearly-family-benefit"
-                  className="mt-2 font-mono-tabular text-2xl font-bold text-white sm:text-3xl"
+                  className="mt-2 font-mono-tabular text-2xl font-bold text-[var(--dz-primary)] dark:text-[#60A5FA] sm:text-3xl"
                 >
                   {formatMoney(savings.totalYearlyBenefitUzs)}
                 </div>
@@ -930,19 +930,19 @@ export function ShowcaseView({
                   </div>
                 </div>
 
-                <div className="rounded-2xl border border-[#27272A] bg-[#18181B] p-5 text-white">
-                  <div className="text-xs font-semibold text-zinc-400">
+                <div className="rounded-2xl border border-[var(--dz-primary)]/30 bg-[var(--dz-surface-tint)] p-5 text-[var(--dz-ink)]">
+                  <div className="text-xs font-semibold text-[var(--dz-ink-secondary)]">
                     {t.showcaseOutMonthlyRevenue}
                   </div>
                   <div
                     data-testid="monthly-monetization-total"
-                    className="mt-1.5 font-mono-tabular text-2xl font-bold text-white"
+                    className="mt-1.5 font-mono-tabular text-2xl font-bold text-[var(--dz-primary)] dark:text-[#60A5FA]"
                   >
                     {formatMoney(monetization.monthlyTotalUzs)}
                   </div>
-                  <div className="mt-1 text-xs text-zinc-400">
+                  <div className="mt-1 text-xs text-[var(--dz-ink-secondary)]">
                     {t.showcaseOutYearlyRevenue}:{' '}
-                    <span className="font-mono-tabular font-semibold text-white">
+                    <span className="font-mono-tabular font-semibold text-[var(--dz-ink)]">
                       {formatMoney(monetization.yearlyTotalUzs)}
                     </span>
                   </div>

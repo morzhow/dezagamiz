@@ -40,6 +40,7 @@ import {
   verifyCreatorCode,
   verifySmsCode,
 } from './dezagamiz';
+import { evaluateLocalAssistantQuery } from './assistantEngine';
 import {
   createSmsOtpRecord,
   generateServerSmsOtpCode,
@@ -502,6 +503,7 @@ import {
   computePegmanTiltDegrees,
   decodeEncodedPolyline,
   findNearestSnapStation,
+  formatExactClockTime,
   formatLocationAge,
   formatSpeedKmh,
   getCompassDirectionLabel,
@@ -1460,11 +1462,558 @@ test('Station search, favorites persistence, cheapest/favorites sort, last-card 
   assert.equal(filterPersonalCardTransactions(personalCard.transactions, 'topups', '').length, 1);
 });
 
+import {
+  applyDynamicPricingToStations,
+  clampMarketAdjustmentUzs,
+  computeDynamicFuelSnapshot,
+  createDefaultMarketPricingState,
+  LIVE_PRICE_TICK_MS,
+  UZBEKISTAN_FUEL_BOUNDS,
+} from './dezagamiz';
 
+test('Dynamic fuel pricing engine responds to seasonal modes, live ticks, manual adjustments, and keeps Uzbekistan bounds', () => {
+  const baseStation = UZBEKISTAN_STATIONS[0];
+  const baseMetan = baseStation.prices.metan!;
+  const fixedTime = 1_760_000_000_000;
 
+  const standardSnap = computeDynamicFuelSnapshot({
+    stationId: baseStation.id,
+    fuelCode: 'metan',
+    basePrice: baseMetan,
+    marketPricing: createDefaultMarketPricingState(),
+    nowMs: fixedTime,
+  });
+  const winterSnap = computeDynamicFuelSnapshot({
+    stationId: baseStation.id,
+    fuelCode: 'metan',
+    basePrice: baseMetan,
+    marketPricing: {
+      mode: 'winter_peak',
+      adjustments: {},
+      updatedAt: '2026-12-13T12:00:00Z',
+    },
+    nowMs: fixedTime,
+  });
+  const nightSnap = computeDynamicFuelSnapshot({
+    stationId: baseStation.id,
+    fuelCode: 'metan',
+    basePrice: baseMetan,
+    marketPricing: {
+      mode: 'night_tariff',
+      adjustments: {},
+      updatedAt: '2026-12-13T12:00:00Z',
+    },
+    nowMs: fixedTime,
+  });
+  const discountSnap = computeDynamicFuelSnapshot({
+    stationId: baseStation.id,
+    fuelCode: 'metan',
+    basePrice: baseMetan,
+    marketPricing: {
+      mode: 'discount',
+      adjustments: {},
+      updatedAt: '2026-12-13T12:00:00Z',
+    },
+    nowMs: fixedTime,
+  });
 
+  // Winter peak rises above standard; night & discount drop below standard
+  assert.ok(winterSnap.price > standardSnap.price);
+  assert.ok(winterSnap.deltaUzs > 0);
+  assert.equal(winterSnap.trend, 'up');
+  assert.ok(nightSnap.price < standardSnap.price);
+  assert.ok(discountSnap.price < standardSnap.price);
+  assert.equal(discountSnap.trend, 'down');
 
+  // Advancing by 1 tick changes the live wave snapshot cleanly
+  const nextTickSnap = computeDynamicFuelSnapshot({
+    stationId: baseStation.id,
+    fuelCode: 'metan',
+    basePrice: baseMetan,
+    marketPricing: createDefaultMarketPricingState(),
+    nowMs: fixedTime + LIVE_PRICE_TICK_MS,
+  });
+  assert.notEqual(nextTickSnap.price, standardSnap.price);
 
+  // Manual adjustments apply and clamp safely
+  assert.equal(clampMarketAdjustmentUzs(320), 300);
+  assert.equal(clampMarketAdjustmentUzs(5000), 1500);
+  assert.equal(clampMarketAdjustmentUzs(-5000), -1500);
 
+  // Re-applying dynamic pricing multiple times never compounds on already-adjusted prices
+  const pass1 = applyDynamicPricingToStations(
+    UZBEKISTAN_STATIONS,
+    { mode: 'winter_peak', adjustments: { metan: 150 }, updatedAt: '2026-12-13T12:00:00Z' },
+    fixedTime,
+  );
+  const pass2 = applyDynamicPricingToStations(
+    pass1,
+    { mode: 'winter_peak', adjustments: { metan: 150 }, updatedAt: '2026-12-13T12:00:00Z' },
+    fixedTime,
+  );
+  assert.equal(pass1[0].prices.metan, pass2[0].prices.metan);
+  assert.equal(pass1[0].basePrices?.metan, UZBEKISTAN_STATIONS[0].prices.metan);
 
+  // All Uzbekistan fuel prices remain in realistic 50-UZS rounded bounds
+  for (const st of pass1) {
+    for (const code of ['metan', 'propan', 'ai92', 'ai95'] as const) {
+      const p = st.prices[code];
+      if (p !== undefined) {
+        assert.equal(p % 50, 0);
+        assert.ok(
+          p >= UZBEKISTAN_FUEL_BOUNDS[code].min &&
+            p <= UZBEKISTAN_FUEL_BOUNDS[code].max,
+        );
+      }
+    }
+  }
+});
 
+import {
+  isStationCity,
+  matchIpGeoToCity,
+  mergeStationsPreservingCoords,
+} from './dezagamiz';
+
+test('All stations include valid numeric coordinates, Fergana has >= 4 stations, IP matching & coord preservation work accurately', () => {
+  for (const st of UZBEKISTAN_STATIONS) {
+    assert.equal(typeof st.lat, 'number', `${st.id} must have numeric lat`);
+    assert.equal(typeof st.lng, 'number', `${st.id} must have numeric lng`);
+    assert.ok(Number.isFinite(st.lat) && Number.isFinite(st.lng));
+  }
+
+  const ferganaStations = filterStationsByCity(UZBEKISTAN_STATIONS, 'Фергана');
+  assert.ok(ferganaStations.length >= 4);
+
+  const rankedFromFergana = rankStationsByProximity(
+    UZBEKISTAN_CITY_CENTERS['Фергана'],
+    UZBEKISTAN_STATIONS,
+    'all',
+  );
+  assert.equal(rankedFromFergana[0].city, 'Фергана');
+  assert.equal(rankedFromFergana[0].id, 'st-fergana-center');
+  assert.ok((rankedFromFergana[0].straightDistanceKm ?? 99) < 3);
+
+  assert.equal(isStationCity('Фергана'), true);
+  assert.equal(isStationCity('all'), false);
+
+  assert.equal(matchIpGeoToCity({ city: 'Fergana', countryCode: 'UZ' }), 'Фергана');
+  assert.equal(matchIpGeoToCity({ city: "Farg'ona", region: 'Fergana', countryCode: 'UZ' }), 'Фергана');
+  assert.equal(matchIpGeoToCity({ city: 'Samarkand', countryCode: 'UZ' }), 'Самарканд');
+  assert.equal(matchIpGeoToCity({ city: 'Bukhara', countryCode: 'UZ' }), 'Бухара');
+  assert.equal(matchIpGeoToCity({ city: 'Tashkent', countryCode: 'UZ' }), 'Ташкент');
+  assert.equal(matchIpGeoToCity({ city: 'Margilan', countryCode: 'UZ', lat: 40.47, lng: 71.72 }), 'Фергана');
+  assert.equal(matchIpGeoToCity({ city: 'Mountain View', countryCode: 'US', lat: 37.38, lng: -122.08 }), null);
+
+  const incomingWithoutCoords = UZBEKISTAN_STATIONS.map((s) => ({
+    ...s,
+    lat: undefined,
+    lng: undefined,
+  }));
+  const merged = mergeStationsPreservingCoords(incomingWithoutCoords, UZBEKISTAN_STATIONS);
+  assert.equal(merged.length, UZBEKISTAN_STATIONS.length);
+  for (const st of merged) {
+    assert.equal(typeof st.lat, 'number');
+    assert.equal(typeof st.lng, 'number');
+  }
+});
+
+test('Veltrix AI local analytics engine accurately computes period spending, last refuel, cheapest station + map/route actions, budget volume, cards, vehicle, and safety rules across 5 languages', () => {
+  const fixedNow = new Date(2026, 11, 16, 15, 30, 0).getTime();
+  const twoHoursAgoIso = new Date(fixedNow - 2 * 60 * 60 * 1000).toISOString();
+  const fiveDaysAgoIso = new Date(fixedNow - 5 * 24 * 60 * 60 * 1000).toISOString();
+  const twentyDaysAgoIso = new Date(fixedNow - 20 * 24 * 60 * 60 * 1000).toISOString();
+
+  const mockUser: DriverUser = {
+    id: 'usr-test-1',
+    fullName: 'Тест Водитель',
+    phone: '+998901112233',
+    carModel: 'Chevrolet Cobalt',
+    plateNumber: '01 A 777 AA',
+    preferredFuel: 'metan',
+    isRegistered: true,
+    createdAt: twentyDaysAgoIso,
+    cards: [
+      {
+        id: 'card-1',
+        network: 'Uzcard',
+        maskedNumber: '8600 •••• •••• 4242',
+        last4: '4242',
+        expiry: '12/28',
+        holderName: 'TEST DRIVER',
+        isDefault: true,
+        addedAt: twentyDaysAgoIso,
+      },
+    ],
+    personalCard: {
+      id: 'pc-1',
+      cardNumber: '7788000011112222',
+      maskedNumber: '7788 •••• •••• 2222',
+      last4: '2222',
+      holderName: 'TEST DRIVER',
+      expiry: '12/29',
+      tier: 'prime',
+      style: 'cobalt',
+      balanceUzs: 450000,
+      bonusUzs: 18500,
+      cashbackRate: 3,
+      isFrozen: false,
+      carModel: 'Chevrolet Cobalt',
+      plateNumber: '01 A 777 AA',
+      issuedAt: twentyDaysAgoIso,
+    },
+  };
+
+  const mockOrders: FuelOrder[] = [
+    {
+      id: 'ord-today',
+      receiptCode: 'VLT-101',
+      userId: mockUser.id,
+      stationId: 'st-fergana-center',
+      stationName: 'Veltrix Фергана Центр',
+      stationAddress: 'ул. Аль-Фергани, 28, Фергана',
+      city: 'Фергана',
+      bayNumber: 1,
+      fuelCode: 'metan',
+      fuelLabel: 'Метан',
+      unit: 'м³',
+      pricePerUnit: 5650,
+      amountUzs: 113000,
+      targetVolume: 20,
+      dispensedVolume: 20,
+      cardId: 'card-1',
+      cardMasked: '8600 •••• 4242',
+      cardNetwork: 'Uzcard',
+      carModel: 'Chevrolet Cobalt',
+      plateNumber: '01 A 777 AA',
+      attendant: UZBEKISTAN_STATIONS[0].attendants[0],
+      stage: 'completed',
+      etaSeconds: 0,
+      createdAt: twoHoursAgoIso,
+      updatedAt: twoHoursAgoIso,
+      completedAt: twoHoursAgoIso,
+    },
+    {
+      id: 'ord-week',
+      receiptCode: 'VLT-099',
+      userId: mockUser.id,
+      stationId: 'st-tashkent-chilonzor',
+      stationName: 'Veltrix АГНКС Чиланзар-14',
+      stationAddress: 'ул. Бунёдкор, 42',
+      city: 'Ташкент',
+      bayNumber: 2,
+      fuelCode: 'ai92',
+      fuelLabel: 'АИ-92',
+      unit: 'л',
+      pricePerUnit: 12800,
+      amountUzs: 128000,
+      targetVolume: 10,
+      dispensedVolume: 10,
+      cardId: 'card-1',
+      cardMasked: '8600 •••• 4242',
+      cardNetwork: 'Uzcard',
+      carModel: 'Chevrolet Cobalt',
+      plateNumber: '01 A 777 AA',
+      attendant: UZBEKISTAN_STATIONS[0].attendants[0],
+      stage: 'completed',
+      etaSeconds: 0,
+      createdAt: fiveDaysAgoIso,
+      updatedAt: fiveDaysAgoIso,
+      completedAt: fiveDaysAgoIso,
+    },
+    {
+      id: 'ord-month',
+      receiptCode: 'VLT-088',
+      userId: mockUser.id,
+      stationId: 'st-tashkent-sergeli',
+      stationName: 'Veltrix Сергели-Авто',
+      stationAddress: 'ул. Янги Сергели, 19',
+      city: 'Ташкент',
+      bayNumber: 1,
+      fuelCode: 'propan',
+      fuelLabel: 'Пропан',
+      unit: 'л',
+      pricePerUnit: 8600,
+      amountUzs: 86000,
+      targetVolume: 10,
+      dispensedVolume: 10,
+      cardId: 'card-1',
+      cardMasked: '8600 •••• 4242',
+      cardNetwork: 'Uzcard',
+      carModel: 'Chevrolet Cobalt',
+      plateNumber: '01 A 777 AA',
+      attendant: UZBEKISTAN_STATIONS[0].attendants[0],
+      stage: 'completed',
+      etaSeconds: 0,
+      createdAt: twentyDaysAgoIso,
+      updatedAt: twentyDaysAgoIso,
+      completedAt: twentyDaysAgoIso,
+    },
+  ];
+
+  const baseCtx = {
+    lang: 'ru' as const,
+    user: mockUser,
+    orders: mockOrders,
+    stations: UZBEKISTAN_STATIONS,
+    driverLocation: { ...UZBEKISTAN_CITY_CENTERS['Фергана'], isLive: true },
+    selectedCity: 'Фергана' as const,
+    selectedStationId: 'st-fergana-center',
+    geoPermission: 'granted' as const,
+    nowMs: fixedNow,
+  };
+
+  // Today / week / month spending
+  const todayRes = evaluateLocalAssistantQuery({ ...baseCtx, query: 'Сколько я потратил за сегодня?' });
+  assert.equal(todayRes?.intent, 'spending_period');
+  assert.ok(todayRes?.reply.includes('113'));
+  assert.ok(todayRes?.reply.includes('20.0 м³'));
+
+  const weekRes = evaluateLocalAssistantQuery({ ...baseCtx, query: 'Сколько я потратил за неделю?' });
+  assert.equal(weekRes?.intent, 'spending_period');
+  assert.ok(weekRes?.reply.includes('241'));
+
+  const monthRes = evaluateLocalAssistantQuery({ ...baseCtx, query: 'Статистика за месяц' });
+  assert.equal(monthRes?.intent, 'spending_period');
+  assert.ok(monthRes?.reply.includes('327'));
+
+  // Last refuel
+  const lastRes = evaluateLocalAssistantQuery({ ...baseCtx, query: 'Какая была последняя заправка?' });
+  assert.equal(lastRes?.intent, 'last_refuel');
+  assert.ok(lastRes?.reply.includes('VLT-101'));
+  assert.ok(lastRes?.reply.includes('5 650') || lastRes?.reply.includes('5\u00A0650'));
+
+  // Cheapest nearby includes both Show on Map and Build Route actions
+  const cheapRes = evaluateLocalAssistantQuery({ ...baseCtx, query: 'Где сейчас дешевле заправиться рядом?' });
+  assert.equal(cheapRes?.intent, 'cheapest_nearby');
+  assert.ok(cheapRes?.actions.some((a) => a.type === 'select_station' && a.actionKind === 'map'));
+  assert.ok(cheapRes?.actions.some((a) => a.type === 'select_station' && a.actionKind === 'route'));
+
+  // Budget calculation
+  const budgetRes = evaluateLocalAssistantQuery({ ...baseCtx, query: 'Сколько м3 метана я смогу заправить на 100 000 сумов?' });
+  assert.equal(budgetRes?.intent, 'volume_for_budget');
+  assert.ok(budgetRes?.reply.includes((100000 / 5650).toFixed(2)));
+
+  // Linked cards & personal card
+  const cardsRes = evaluateLocalAssistantQuery({ ...baseCtx, query: 'Какая карта привязана?' });
+  assert.equal(cardsRes?.intent, 'linked_cards');
+  assert.ok(cardsRes?.reply.includes('4242'));
+  assert.ok(cardsRes?.reply.includes('450'));
+
+  // Vehicle profile
+  const vehRes = evaluateLocalAssistantQuery({ ...baseCtx, query: 'Какой госномер и тип топлива у моего авто?' });
+  assert.equal(vehRes?.intent, 'vehicle_profile');
+  assert.ok(vehRes?.reply.includes('01 A 777 AA'));
+
+  // Safety rules across all 5 languages
+  for (const lang of ['ru', 'uz', 'en', 'kk', 'tr'] as const) {
+    const safeRes = evaluateLocalAssistantQuery({
+      ...baseCtx,
+      lang,
+      query: TRANSLATIONS[lang].aiChipSafetyRules,
+    });
+    assert.equal(safeRes?.intent, 'safety_rules');
+    assert.ok(safeRes?.reply.includes(TRANSLATIONS[lang].safetyMetanRule));
+  }
+});
+
+test('Honest GPS telemetry formatting and gps_status assistant queries handle Live GPS, City, Map Point, and error codes transparently', () => {
+  const updatedMs = new Date(2026, 11, 16, 14, 5, 9).getTime();
+  assert.equal(formatExactClockTime(updatedMs, 'ru'), '14:05:09');
+  assert.equal(formatExactClockTime(undefined, 'ru'), '—');
+
+  assert.equal(formatDistanceShort(0.45, 'ru'), '450 м');
+  assert.equal(formatDistanceShort(2.4, 'ru'), '2.4 км');
+
+  const liveRes = evaluateLocalAssistantQuery({
+    lang: 'ru',
+    user: null,
+    orders: [],
+    stations: UZBEKISTAN_STATIONS,
+    driverLocation: {
+      lat: 41.311155,
+      lng: 69.279711,
+      accuracy: 18,
+      isLive: true,
+      updatedAt: updatedMs,
+    },
+    locationMode: 'gps',
+    selectedCity: 'all',
+    geoPermission: 'granted',
+    query: 'Где я сейчас и какие мои координаты?',
+  });
+  assert.equal(liveRes?.intent, 'gps_status');
+  assert.ok(liveRes?.reply.includes('41.311155, 69.279711'));
+  assert.ok(liveRes?.reply.includes('±18'));
+  assert.ok(liveRes?.reply.includes('14:05:09'));
+
+  const deniedRes = evaluateLocalAssistantQuery({
+    lang: 'ru',
+    user: null,
+    orders: [],
+    stations: UZBEKISTAN_STATIONS,
+    driverLocation: null,
+    locationMode: 'city',
+    selectedCity: 'all',
+    geoPermission: 'denied',
+    gpsErrorCode: 'PERMISSION_DENIED',
+    query: 'Статус GPS',
+  });
+  assert.equal(deniedRes?.intent, 'gps_status');
+  assert.ok(deniedRes?.reply.includes('PERMISSION_DENIED'));
+
+  const cityRes = evaluateLocalAssistantQuery({
+    lang: 'ru',
+    user: null,
+    orders: [],
+    stations: UZBEKISTAN_STATIONS,
+    driverLocation: {
+      lat: 40.3864,
+      lng: 71.7864,
+      label: 'Фергана',
+      isLive: false,
+    },
+    locationMode: 'city',
+    selectedCity: 'Фергана',
+    geoPermission: 'denied',
+    gpsErrorCode: 'PERMISSION_DENIED',
+    query: 'Где я?',
+  });
+  assert.equal(cityRes?.intent, 'gps_status');
+  assert.ok(cityRes?.reply.includes('PERMISSION_DENIED'));
+  assert.ok(cityRes?.reply.includes('40.386400, 71.786400'));
+});
+
+import {
+  prioritizeNearbyPlaces,
+  searchAndRankStations,
+} from './dezagamiz';
+import type { FuelStation, NearbyPlaceItem } from '../types/dezagamiz';
+
+test('Search and filter priority places exact matches strictly first, similar matches second, and enforces fuel/status priority', () => {
+  // 1. Exact text hit comes strictly first, followed by same-city similar hits
+  const chilonzorResults = searchAndRankStations({
+    origin: UZBEKISTAN_CITY_CENTERS['Ташкент'],
+    stations: UZBEKISTAN_STATIONS,
+    query: 'Чиланзар',
+    sortMode: 'best_nearby',
+  });
+  assert.ok(chilonzorResults.length >= 2);
+  assert.equal(chilonzorResults[0].id, 'st-tashkent-chilonzor');
+  assert.equal(chilonzorResults[0].searchMatchTier, 'exact');
+  assert.ok(
+    chilonzorResults.slice(1).every((s) => s.city === 'Ташкент'),
+  );
+  const firstSimilarIdx = chilonzorResults.findIndex(
+    (s) => s.searchMatchTier === 'similar',
+  );
+  if (firstSimilarIdx !== -1) {
+    assert.ok(firstSimilarIdx > 0);
+  }
+
+  // 2. Cross-script Latin/apostrophe query matches Fergana immediately at top
+  const ferganaLatinResults = searchAndRankStations({
+    origin: UZBEKISTAN_CITY_CENTERS['Ташкент'],
+    stations: UZBEKISTAN_STATIONS,
+    query: "Farg'ona",
+    sortMode: 'nearest',
+  });
+  assert.ok(ferganaLatinResults.length >= 4);
+  assert.equal(ferganaLatinResults[0].searchMatchTier, 'exact');
+  assert.ok(ferganaLatinResults.every((s) => s.city === 'Фергана'));
+
+  // 3. Exact sub-district match ("Маргилан") precedes other Fergana stations
+  const margilanRes = filterStationsByQuery(UZBEKISTAN_STATIONS, 'Маргилан');
+  assert.ok(margilanRes.length >= 2);
+  assert.equal(margilanRes[0].id, 'st-fergana-margilan');
+
+  // 4. Fuel filter in best_nearby strictly puts supporting non-maintenance stations first
+  const ai95Best = rankStationsBestNearby(
+    UZBEKISTAN_CITY_CENTERS['Ташкент'],
+    UZBEKISTAN_STATIONS,
+    'ai95',
+  );
+  const firstUnsupportedIdx = ai95Best.findIndex((s) => !s.supportsSelectedFuel);
+  if (firstUnsupportedIdx !== -1) {
+    assert.ok(
+      ai95Best.slice(0, firstUnsupportedIdx).every((s) => s.supportsSelectedFuel),
+      'All AI-95 supporting stations must precede non-supporting ones',
+    );
+  }
+
+  const filteredAi95 = searchAndRankStations({
+    origin: UZBEKISTAN_CITY_CENTERS['Ташкент'],
+    stations: UZBEKISTAN_STATIONS,
+    fuelFilter: 'ai95',
+    sortMode: 'best_nearby',
+  });
+  assert.ok(filteredAi95.length >= 1);
+  assert.ok(filteredAi95.every((s) => s.supportsSelectedFuel));
+
+  // 5. Status filters (onlyNoQueue, onlyFreeBays) exclude maintenance and high-queue stations
+  const stationBusy: FuelStation = {
+    ...UZBEKISTAN_STATIONS[0],
+    id: 'st-test-busy',
+    operationalStatus: 'busy',
+    queueLevel: 'high',
+    bays: UZBEKISTAN_STATIONS[0].bays.map((b) => ({ ...b, available: false })),
+  };
+  const stationOpen: FuelStation = {
+    ...UZBEKISTAN_STATIONS[1],
+    id: 'st-test-open',
+    operationalStatus: 'open',
+    queueLevel: 'low',
+    bays: UZBEKISTAN_STATIONS[1].bays.map((b) => ({ ...b, available: true })),
+  };
+  const statusFiltered = searchAndRankStations({
+    origin: UZBEKISTAN_CITY_CENTERS['Ташкент'],
+    stations: [stationBusy, stationOpen],
+    onlyNoQueue: true,
+    onlyFreeBays: true,
+  });
+  assert.deepEqual(
+    statusFiltered.map((s) => s.id),
+    ['st-test-open'],
+  );
+
+  // 6. Localized text matching works even when query matches translated display text
+  const localizedHits = searchAndRankStations({
+    origin: null,
+    stations: UZBEKISTAN_STATIONS,
+    query: 'Registan Gate',
+    localizedTextById: {
+      'st-samarkand-m39': 'Veltrix Registan Gate Samarkand',
+    },
+  });
+  assert.equal(localizedHits[0]?.id, 'st-samarkand-m39');
+  assert.equal(localizedHits[0]?.searchMatchTier, 'exact');
+
+  // 7. Nearby places prioritization puts text matches & gas_station items at the front
+  const samplePlaces: NearbyPlaceItem[] = [
+    {
+      id: 'pl-cafe',
+      name: 'Central Coffee',
+      address: 'Tashkent',
+      category: 'cafe',
+      primaryTypeLabel: 'Cafe',
+      lat: 41.31,
+      lng: 69.28,
+      distanceKm: 0.2,
+    },
+    {
+      id: 'pl-gas',
+      name: 'Chilonzor Gas Point',
+      address: 'Bunyodkor',
+      category: 'gas_station',
+      primaryTypeLabel: 'Gas Station',
+      lat: 41.29,
+      lng: 69.22,
+      distanceKm: 1.5,
+    },
+  ];
+  const prioritizedByQuery = prioritizeNearbyPlaces(samplePlaces, 'Chilonzor', 'all');
+  assert.equal(prioritizedByQuery[0].id, 'pl-gas');
+
+  const prioritizedByFuel = prioritizeNearbyPlaces(samplePlaces, '', 'metan');
+  assert.equal(prioritizedByFuel[0].id, 'pl-gas');
+});

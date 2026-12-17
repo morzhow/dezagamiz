@@ -10,10 +10,13 @@ import {
   KeyRound,
   Lock,
   QrCode,
+  RefreshCw,
+  RotateCcw,
   Save,
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
+  TrendingUp,
   Users,
 } from 'lucide-react';
 import {
@@ -23,6 +26,7 @@ import {
   recordCreatorEvent,
   switchCreatorRole,
   unlockCreatorSection,
+  updateCreatorMarketPricing,
   updateCreatorStation,
 } from '../api/client';
 import {
@@ -31,6 +35,7 @@ import {
   formatBayQrPayload,
   generateDeterministicQrMatrix,
   getVehicleFuelProfile,
+  MARKET_PRICING_MODES,
   parseBayConfirmationInput,
 } from '../lib/dezagamiz';
 import { useI18n } from '../lib/i18n';
@@ -40,10 +45,13 @@ import type {
   CreatorOverview,
   FuelCode,
   FuelStation,
+  MarketPricingMode,
+  MarketPricingState,
   SessionPayload,
   StationOperationalStatus,
   StationQueueLevel,
 } from '../types/dezagamiz';
+import { MarketLiveIndicator, PriceDeltaTag } from './PriceDeltaTag';
 
 interface CreatorSectionProps {
   isCreator: boolean;
@@ -51,6 +59,7 @@ interface CreatorSectionProps {
   adminProfileRole?: AdminProfileRole | null;
   onSessionUpdate: (payload: SessionPayload) => void;
   onStationsUpdated: (stations: FuelStation[]) => void;
+  onMarketPricingUpdated?: (marketPricing: MarketPricingState) => void;
   onSwitchToDriver: () => void;
 }
 
@@ -60,6 +69,7 @@ export function CreatorSection({
   adminProfileRole,
   onSessionUpdate,
   onStationsUpdated,
+  onMarketPricingUpdated,
   onSwitchToDriver,
 }: CreatorSectionProps) {
   const {
@@ -93,6 +103,9 @@ export function CreatorSection({
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [savingStation, setSavingStation] = useState(false);
+  const [marketTargetFuel, setMarketTargetFuel] = useState<FuelCode | 'all'>('all');
+  const [marketBusy, setMarketBusy] = useState(false);
+  const [marketMessage, setMarketMessage] = useState<string | null>(null);
 
   // Built-in showcase & competition verifier sandbox: car fuel match + TB + 4-digit bay code / QR
   const [sandboxCar, setSandboxCar] = useState<string>(CAR_MODEL_SUGGESTIONS[0]);
@@ -123,7 +136,15 @@ export function CreatorSection({
   };
 
   function syncDraftsFromStation(st: FuelStation) {
-    setPriceDraft({ ...st.prices });
+    const baseSource = st.basePrices ?? st.prices;
+    const nextPrices: Partial<Record<FuelCode, number>> = {};
+    (['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]).forEach((code) => {
+      const value = baseSource[code] ?? st.prices[code];
+      if (typeof value === 'number' && value > 0) {
+        nextPrices[code] = value;
+      }
+    });
+    setPriceDraft(nextPrices);
     const baysObj: Record<number, boolean> = {};
     st.bays.forEach((b) => {
       baysObj[b.number] = b.available;
@@ -147,6 +168,9 @@ export function CreatorSection({
         if (!active) return;
         setOverview(data);
         onStationsUpdated(data.stations);
+        if (data.marketPricing) {
+          onMarketPricingUpdated?.(data.marketPricing);
+        }
         if (!selectedStationId && data.stations[0]) {
           const first = data.stations[0];
           setSelectedStationId(first.id);
@@ -202,6 +226,9 @@ export function CreatorSection({
       });
       setPendingOverview(res.overview);
       onStationsUpdated(res.overview.stations);
+      if (res.overview.marketPricing) {
+        onMarketPricingUpdated?.(res.overview.marketPricing);
+      }
       setCodeInput('');
     } catch (err) {
       const apiErr = err as { errorCode?: string; status?: number };
@@ -270,6 +297,13 @@ export function CreatorSection({
       });
       setOverview(updated);
       onStationsUpdated(updated.stations);
+      if (updated.marketPricing) {
+        onMarketPricingUpdated?.(updated.marketPricing);
+      }
+      const nextStation = updated.stations.find((s) => s.id === selectedStationId);
+      if (nextStation) {
+        syncDraftsFromStation(nextStation);
+      }
       setSaveMessage(t.creatorStationUpdatedMsg);
     } catch (err) {
       setActionError(
@@ -277,6 +311,32 @@ export function CreatorSection({
       );
     } finally {
       setSavingStation(false);
+    }
+  }
+
+  async function handleUpdateMarketPricing(payload: {
+    mode?: MarketPricingMode;
+    stepDelta?: { fuelCode?: FuelCode | 'all'; deltaUzs: number };
+    resetAdjustments?: boolean;
+    bumpTick?: boolean;
+  }) {
+    setMarketBusy(true);
+    setMarketMessage(null);
+    setActionError(null);
+    try {
+      const updated = await updateCreatorMarketPricing(payload);
+      setOverview(updated);
+      onStationsUpdated(updated.stations);
+      if (updated.marketPricing) {
+        onMarketPricingUpdated?.(updated.marketPricing);
+      }
+      setMarketMessage(t.creatorMarketUpdatedMsg);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : t.creatorUpdateStationErr,
+      );
+    } finally {
+      setMarketBusy(false);
     }
   }
 
@@ -348,7 +408,7 @@ export function CreatorSection({
     return (
       <section className="dz-card-enter mx-auto max-w-2xl">
         <div className="rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-card)] sm:p-10">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#18181B] border border-[#27272A] text-white">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--dz-primary)]/25 bg-[var(--dz-surface-tint)] text-[var(--dz-primary)] dark:text-[#60A5FA]">
             <KeyRound className="h-6 w-6" aria-hidden="true" />
           </div>
 
@@ -437,7 +497,7 @@ export function CreatorSection({
                   onClick={() => handlePickUnlockedRole('driver')}
                   className="dz-focus flex flex-col items-start justify-between rounded-2xl border border-[var(--dz-border-strong)] bg-[var(--dz-surface)] p-5 text-left transition-colors hover:border-[var(--dz-primary)] hover:bg-[var(--dz-surface-subtle)] disabled:opacity-60"
                 >
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#18181B] border border-[#27272A] text-white">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] text-[var(--dz-primary)] dark:text-[#60A5FA]">
                     <CarFront className="h-5 w-5" aria-hidden="true" />
                   </div>
                   <div className="mt-4">
@@ -639,6 +699,226 @@ export function CreatorSection({
             </div>
           </div>
 
+          {/* Dynamic Market & Seasonal Tariff Controls */}
+          <section
+            data-testid="creator-market-pricing-panel"
+            className="dz-section-enter rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-5 shadow-[var(--dz-shadow-sm)] sm:p-6"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2 text-xs font-semibold text-[var(--dz-primary)]">
+                  <TrendingUp className="h-4 w-4" aria-hidden="true" />
+                  <span>{t.marketModeLabel}</span>
+                </div>
+                <h2 className="mt-1 font-display text-xl font-bold text-[var(--dz-ink)]">
+                  {t.creatorMarketPricingTitle}
+                </h2>
+                <p className="mt-0.5 text-xs text-[var(--dz-ink-secondary)]">
+                  {t.creatorMarketPricingSub}
+                </p>
+              </div>
+              <MarketLiveIndicator
+                marketMode={overview.marketPricing?.mode ?? 'standard'}
+                lastUpdatedAt={
+                  overview.marketPricing?.updatedAt
+                    ? Date.parse(overview.marketPricing.updatedAt)
+                    : undefined
+                }
+                testId="creator-market-live-indicator"
+              />
+            </div>
+
+            {/* Market / Seasonal Modes */}
+            <div className="mt-4 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+              {MARKET_PRICING_MODES.map((modeKey) => {
+                const active =
+                  (overview.marketPricing?.mode ?? 'standard') === modeKey;
+                const modeTitle =
+                  modeKey === 'winter_peak'
+                    ? t.marketModeWinterPeak
+                    : modeKey === 'night_tariff'
+                      ? t.marketModeNightTariff
+                      : modeKey === 'discount'
+                        ? t.marketModeDiscount
+                        : t.marketModeStandard;
+                const modeHint =
+                  modeKey === 'winter_peak'
+                    ? '+5.5% .. +7.5%'
+                    : modeKey === 'night_tariff'
+                      ? '-2% .. -4.5%'
+                      : modeKey === 'discount'
+                        ? '-3.5% .. -6%'
+                        : '1.0x';
+                return (
+                  <button
+                    key={modeKey}
+                    type="button"
+                    disabled={marketBusy}
+                    data-testid={`creator-market-mode-${modeKey}`}
+                    onClick={() => void handleUpdateMarketPricing({ mode: modeKey })}
+                    className={`dz-focus flex flex-col items-start justify-between rounded-xl border px-3.5 py-2.5 text-left transition-colors disabled:opacity-60 ${
+                      active
+                        ? 'border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white'
+                        : 'border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] text-[var(--dz-ink)] hover:border-[var(--dz-primary)]'
+                    }`}
+                  >
+                    <span className="text-xs font-bold leading-snug">
+                      {modeTitle}
+                    </span>
+                    <span
+                      className={`mt-1 font-mono-tabular text-[11px] font-semibold ${
+                        active ? 'text-white/90' : 'text-[var(--dz-ink-muted)]'
+                      }`}
+                    >
+                      {modeHint}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Quick Base Price Adjustment & Tick Controls */}
+            <div className="mt-4 rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs font-semibold text-[var(--dz-ink)]">
+                  {t.creatorManualPriceAdjustLabel}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(['all', 'metan', 'propan', 'ai92', 'ai95'] as const).map(
+                    (fc) => {
+                      const active = marketTargetFuel === fc;
+                      return (
+                        <button
+                          key={fc}
+                          type="button"
+                          data-testid={`creator-adjust-target-${fc}`}
+                          onClick={() => setMarketTargetFuel(fc)}
+                          className={`dz-focus rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                            active
+                              ? 'border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] text-[var(--dz-primary)] dark:text-[#60A5FA]'
+                              : 'border-[var(--dz-border)] bg-[var(--dz-surface)] text-[var(--dz-ink-secondary)] hover:border-[var(--dz-primary)]'
+                          }`}
+                        >
+                          {fc === 'all'
+                            ? t.creatorAllFuelsShort
+                            : fuelShortLabel(fc)}
+                        </button>
+                      );
+                    },
+                  )}
+                </div>
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                {(
+                  [
+                    { delta: -200, id: 'minus-200', label: '-200' },
+                    { delta: -50, id: 'minus-50', label: '-50' },
+                    { delta: 50, id: 'plus-50', label: '+50' },
+                    { delta: 200, id: 'plus-200', label: '+200' },
+                  ] as const
+                ).map((step) => (
+                  <button
+                    key={step.id}
+                    type="button"
+                    disabled={marketBusy}
+                    data-testid={`creator-adjust-btn-${step.id}`}
+                    onClick={() =>
+                      void handleUpdateMarketPricing({
+                        stepDelta: {
+                          fuelCode: marketTargetFuel,
+                          deltaUzs: step.delta,
+                        },
+                      })
+                    }
+                    className={`dz-focus inline-flex h-9 items-center justify-center rounded-xl border px-3.5 font-mono-tabular text-xs font-bold transition-colors disabled:opacity-60 ${
+                      step.delta > 0
+                        ? 'border-amber-300 dark:border-amber-700 bg-[var(--dz-surface)] text-[#B45309] dark:text-[#FBBF24] hover:bg-amber-50 dark:hover:bg-amber-950/40'
+                        : 'border-emerald-300 dark:border-emerald-700 bg-[var(--dz-surface)] text-[#15803D] dark:text-[#4ADE80] hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
+                    }`}
+                  >
+                    {step.label}
+                  </button>
+                ))}
+
+                <button
+                  type="button"
+                  disabled={marketBusy}
+                  data-testid="creator-market-tick-btn"
+                  onClick={() => void handleUpdateMarketPricing({ bumpTick: true })}
+                  className="dz-focus inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-3 text-xs font-semibold text-[var(--dz-ink)] hover:border-[var(--dz-primary)] disabled:opacity-60"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{t.creatorSimTickBtn}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={marketBusy}
+                  data-testid="creator-market-reset-btn"
+                  onClick={() =>
+                    void handleUpdateMarketPricing({ resetAdjustments: true })
+                  }
+                  className="dz-focus inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-3 text-xs font-semibold text-[var(--dz-ink-secondary)] hover:border-[var(--dz-primary)] hover:text-[var(--dz-ink)] disabled:opacity-60"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{t.creatorResetAdjustmentsBtn}</span>
+                </button>
+              </div>
+
+              {/* Per-fuel live preview on active station */}
+              {editedStation && (
+                <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {(['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]).map(
+                    (code) => {
+                      const livePrice = editedStation.prices[code];
+                      if (!livePrice) return null;
+                      const snap = editedStation.priceSnapshots?.[code];
+                      const manualAdj =
+                        overview.marketPricing?.adjustments?.[code] ?? 0;
+                      return (
+                        <div
+                          key={code}
+                          data-testid={`creator-market-fuel-preview-${code}`}
+                          className="rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-3 py-2"
+                        >
+                          <div className="flex items-center justify-between gap-1 text-[11px] text-[var(--dz-ink-muted)]">
+                            <span className="font-semibold text-[var(--dz-ink)]">
+                              {fuelShortLabel(code)}
+                            </span>
+                            {manualAdj !== 0 && (
+                              <span className="font-mono-tabular font-semibold text-[var(--dz-primary)]">
+                                {manualAdj > 0 ? `+${manualAdj}` : manualAdj}
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-0.5 font-mono-tabular text-sm font-bold text-[var(--dz-ink)]">
+                            {formatMoney(livePrice)}
+                          </div>
+                          {snap && (
+                            <div className="mt-0.5">
+                              <PriceDeltaTag snapshot={snap} compact showFlat />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    },
+                  )}
+                </div>
+              )}
+
+              {marketMessage && (
+                <div
+                  data-testid="creator-market-saved-toast"
+                  className="dz-feedback-enter mt-3 flex items-center gap-2 rounded-xl border border-[#BCE3D3] dark:border-[#1E6B50] bg-[var(--dz-success-bg)] px-3.5 py-2 text-xs font-semibold text-[var(--dz-success)]"
+                >
+                  <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>{marketMessage}</span>
+                </div>
+              )}
+            </div>
+          </section>
+
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
             {/* Station Pricing & Bay Controls */}
             <section className="dz-section-enter dz-stagger-1 rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-sm)] lg:col-span-5">
@@ -802,6 +1082,13 @@ export function CreatorSection({
                                 }
                                 className="dz-focus mt-1.5 h-9 w-full rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-3 font-mono-tabular text-sm font-bold text-[var(--dz-ink)]"
                               />
+                              <div className="mt-1 flex items-center justify-between gap-1 text-[10px] text-[var(--dz-ink-muted)]">
+                                <span>{t.creatorBaseTariffHint}</span>
+                                <span className="font-mono-tabular font-semibold text-[var(--dz-ink-secondary)]">
+                                  {t.creatorLiveTariffHint}:{' '}
+                                  {formatMoney(editedStation.prices[code] ?? 0)}
+                                </span>
+                              </div>
                             </div>
                           );
                         },

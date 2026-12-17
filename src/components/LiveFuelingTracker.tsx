@@ -357,40 +357,51 @@ export function LiveFuelingTracker({
         </div>
 
         {/* Digital Minimalist Dispenser Console */}
-        <div className="mt-6 rounded-2xl border border-[#27272A] bg-[#18181B] dark:bg-[#09090B] p-6 text-white">
+        <div
+          data-testid="tracker-dispenser-card"
+          className="mt-6 rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-bg)] dark:bg-[#09090B] p-6 text-[var(--dz-ink)]"
+        >
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-2.5 text-xs font-semibold text-zinc-300">
-              <Gauge className="h-4 w-4 text-[#60A5FA]" aria-hidden="true" />
+            <div className="flex items-center gap-2.5 text-xs font-semibold text-[var(--dz-ink-secondary)]">
+              <Gauge className="h-4 w-4 text-[var(--dz-primary)] dark:text-[#60A5FA]" aria-hidden="true" />
               <span>
                 {t.bayShortLabel}
                 {order.bayNumber} · {localizedFuelName}
                 {pressure ? ` · ${pressure}` : ''}
               </span>
             </div>
-            <div className="font-mono-tabular text-xs text-zinc-400">
-              {t.trackerTariffLabel}: {formatMoney(order.pricePerUnit)} / {localizedUnit}
+            <div className="text-right font-mono-tabular text-xs text-[var(--dz-ink-secondary)]">
+              <div data-testid="tracker-locked-tariff">
+                {t.trackerTariffLabel}: {formatMoney(order.pricePerUnit)} / {localizedUnit}
+              </div>
+              <div
+                data-testid="tracker-price-locked-note"
+                className="mt-0.5 font-sans text-[11px] font-medium text-[#15803D] dark:text-[#4ADE80]"
+              >
+                {t.priceLockedForOrderNote}
+              </div>
             </div>
           </div>
 
           <div className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-3">
             <div>
-              <div className="text-xs text-zinc-400">{t.trackerVolumeFilledLabel}</div>
+              <div className="text-xs text-[var(--dz-ink-muted)]">{t.trackerVolumeFilledLabel}</div>
               <div
                 data-testid="dispensed-volume"
-                className="mt-1 font-mono-tabular text-3xl font-bold text-white"
+                className="mt-1 font-mono-tabular text-3xl font-bold text-[var(--dz-ink)]"
               >
                 {liveVolume.toFixed(2)} {localizedUnit}
               </div>
-              <div className="mt-1 font-mono-tabular text-xs text-zinc-400">
+              <div className="mt-1 font-mono-tabular text-xs text-[var(--dz-ink-secondary)]">
                 {t.trackerGoalLabel}: {order.targetVolume.toFixed(2)} {localizedUnit}
               </div>
             </div>
 
             <div>
-              <div className="text-xs text-zinc-400">{t.trackerPaidFromCardLabel}</div>
+              <div className="text-xs text-[var(--dz-ink-muted)]">{t.trackerPaidFromCardLabel}</div>
               <div
                 data-testid="live-charged-amount"
-                className="mt-1 font-mono-tabular text-3xl font-bold text-white"
+                className="mt-1 font-mono-tabular text-3xl font-bold text-[var(--dz-ink)]"
               >
                 {formatMoney(
                   order.stage === 'fueling' || order.stage === 'completed'
@@ -398,24 +409,24 @@ export function LiveFuelingTracker({
                     : order.amountUzs,
                 )}
               </div>
-              <div className="mt-1 font-mono-tabular text-xs text-zinc-400">
+              <div className="mt-1 font-mono-tabular text-xs text-[var(--dz-ink-secondary)]">
                 {displayCardNetwork(order.cardNetwork)} · {order.cardMasked}
               </div>
             </div>
 
             <div className="flex flex-col justify-between">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs text-zinc-400">{t.trackerStatusLabel}</span>
+                <span className="text-xs text-[var(--dz-ink-muted)]">{t.trackerStatusLabel}</span>
                 {order.stage === 'fueling' && (
                   <span
                     data-testid="live-flow-rate"
-                    className="rounded-md bg-zinc-800 px-2 py-0.5 font-mono-tabular text-[11px] font-semibold text-white"
+                    className="rounded-md border border-[var(--dz-border)] bg-[var(--dz-surface)] px-2 py-0.5 font-mono-tabular text-[11px] font-semibold text-[var(--dz-ink)]"
                   >
                     {simulatedFlowRatePerMin.toFixed(1)} {localizedUnit}/{t.unitMinShort}
                   </span>
                 )}
               </div>
-              <div className="mt-1 text-lg font-bold text-white">
+              <div className="mt-1 text-lg font-bold text-[var(--dz-ink)]">
                 {order.stage === 'paid' && t.trackerStatusPaid}
                 {order.stage === 'attendant_approaching' &&
                   `${t.trackerStatusEtaPrefix}${countdown} ${t.trackerStatusEtaSec}`}
@@ -425,10 +436,10 @@ export function LiveFuelingTracker({
               </div>
               <div
                 data-testid="live-progress-bar"
-                className="mt-2 h-2 w-full overflow-hidden rounded-full bg-zinc-800"
+                className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[var(--dz-border)]"
               >
                 <div
-                  className="h-full rounded-full bg-[#2563EB] transition-[width] duration-150 ease-out"
+                  className="h-full rounded-full bg-[var(--dz-primary)] transition-[width] duration-150 ease-out"
                   style={{
                     width: `${
                       order.stage === 'paid'

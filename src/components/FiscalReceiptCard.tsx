@@ -340,9 +340,17 @@ export function FiscalReceiptCard({
             <dt className="text-[var(--dz-ink-secondary)]">
               {t.historyColVolume}
             </dt>
-            <dd className="font-mono-tabular font-semibold text-[var(--dz-ink)]">
-              {volumeValue.toFixed(2)} {localizedUnit} ({t.receiptTariffRateLabel}:{' '}
-              {formatMoney(order.pricePerUnit)})
+            <dd className="text-right font-mono-tabular font-semibold text-[var(--dz-ink)]">
+              <div>
+                {volumeValue.toFixed(2)} {localizedUnit} ({t.receiptTariffRateLabel}:{' '}
+                {formatMoney(order.pricePerUnit)})
+              </div>
+              <div
+                data-testid="receipt-price-locked-note"
+                className="mt-0.5 font-sans text-[11px] font-medium text-[var(--dz-success)]"
+              >
+                {t.priceLockedForOrderNote}
+              </div>
             </dd>
           </div>
           <div className="flex justify-between gap-3">

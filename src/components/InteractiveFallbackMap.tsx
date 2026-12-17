@@ -18,9 +18,12 @@ import {
   formatCoordinates,
   formatSpeedKmh,
   getEffectiveQueueLevel,
+  haversineDistanceKm,
   isFuelEnabledOnStation,
   latLngToWorldPoint,
+  pixelOffsetToLatLng,
   shouldRefreshOrigin,
+  UZBEKISTAN_CITY_CENTERS,
   worldPointToLatLng,
 } from '../lib/dezagamiz';
 import { useI18n, type AppLanguage } from '../lib/i18n';
@@ -28,8 +31,11 @@ import { useTheme } from '../lib/theme';
 import type {
   FuelCode,
   LatLngPoint,
+  LocationSourceMode,
+  MarketPricingMode,
   RankedStation,
 } from '../types/dezagamiz';
+import { MarketLiveIndicator, PriceDeltaTag } from './PriceDeltaTag';
 
 export interface FallbackComputedRoute {
   stationId: string;
@@ -45,21 +51,43 @@ interface InteractiveFallbackMapProps {
   selectedStationId: string;
   fuelFilter: FuelCode | 'all';
   lang: AppLanguage;
+  locationMode?: LocationSourceMode;
   mapLayerMode?: 'roadmap' | 'satellite';
   showSatelliteLabels?: boolean;
   pegmanDragging?: boolean;
   compact?: boolean;
   expanded?: boolean;
+  centerOnDriverNonce?: number;
   onSelectStation: (stationId: string) => void;
   onChooseAndRefuel: (stationId: string, preferredFuel?: FuelCode) => void;
+  onRequestMyLocation?: () => void;
+  onOriginSelected?: (point: LatLngPoint) => void;
   onOpen360?: (station?: RankedStation) => void;
   onViewportChange?: (vp: { lat: number; lng: number; zoom: number }) => void;
   onRouteComputed?: (info: FallbackComputedRoute | null) => void;
   onRouteLoadingChange?: (loading: boolean) => void;
   onQuotaExceeded?: () => void;
+  marketMode?: MarketPricingMode;
+  lastPriceUpdateAt?: number;
+  highlightedStationIds?: string[];
+  hasActiveFilter?: boolean;
+  filterFocusKey?: string;
 }
 
-const DEFAULT_CENTER = { lat: 41.3111, lng: 69.2797 };
+const DEFAULT_CENTER = { lat: 41.2995, lng: 69.2401 };
+
+const FALLBACK_DISTRICT_OFFSETS: Record<string, { dLat: number; dLng: number }> = {
+  'st-tashkent-chilonzor': { dLat: -0.025, dLng: -0.055 },
+  'st-tashkent-yunusobod': { dLat: 0.042, dLng: 0.015 },
+  'st-tashkent-sergeli': { dLat: -0.088, dLng: -0.042 },
+  'st-samarkand-m39': { dLat: 0.022, dLng: 0.028 },
+  'st-bukhara-center': { dLat: 0.018, dLng: 0.014 },
+  'st-fergana-ring': { dLat: -0.0267, dLng: -0.0147 },
+  'st-fergana-center': { dLat: 0.0108, dLng: -0.0211 },
+  'st-fergana-vodil': { dLat: -0.0306, dLng: 0.0611 },
+  'st-fergana-kirgili': { dLat: 0.0811, dLng: -0.0274 },
+  'st-fergana-margilan': { dLat: 0.0937, dLng: -0.0597 },
+};
 
 export function InteractiveFallbackMap({
   stations,
@@ -68,24 +96,34 @@ export function InteractiveFallbackMap({
   selectedStationId,
   fuelFilter,
   lang,
+  locationMode = 'city',
   mapLayerMode = 'roadmap',
   showSatelliteLabels = true,
   pegmanDragging = false,
   compact = false,
   expanded = false,
+  centerOnDriverNonce = 0,
   onSelectStation,
   onChooseAndRefuel,
+  onRequestMyLocation,
+  onOriginSelected,
   onOpen360,
   onViewportChange,
   onRouteComputed,
   onRouteLoadingChange,
   onQuotaExceeded,
+  marketMode,
+  lastPriceUpdateAt,
+  highlightedStationIds,
+  hasActiveFilter = false,
+  filterFocusKey = '',
 }: InteractiveFallbackMapProps) {
   const {
     t,
     fuelShortLabel,
     fuelUnit,
     formatMoney,
+    localizeCity,
     localizeStationName,
     localizeStationAddress,
   } = useI18n();
@@ -97,26 +135,65 @@ export function InteractiveFallbackMap({
     height: compact ? 300 : expanded ? 520 : 400,
   });
 
-  const targetStation = useMemo(
-    () => stations.find((s) => s.id === targetStationId) || null,
-    [stations, targetStationId],
-  );
-
   const resolvedStations = useMemo(
     () =>
-      stations.filter(
-        (s) =>
+      stations.map((s) => {
+        if (
           typeof s.lat === 'number' &&
           Number.isFinite(s.lat) &&
           typeof s.lng === 'number' &&
-          Number.isFinite(s.lng),
-      ),
+          Number.isFinite(s.lng)
+        ) {
+          return s;
+        }
+        const cityCenter = UZBEKISTAN_CITY_CENTERS[s.city] || DEFAULT_CENTER;
+        const offset = FALLBACK_DISTRICT_OFFSETS[s.id] || { dLat: 0, dLng: 0 };
+        return {
+          ...s,
+          lat: cityCenter.lat + offset.dLat,
+          lng: cityCenter.lng + offset.dLng,
+        };
+      }),
     [stations],
+  );
+
+  const targetStation = useMemo(
+    () => resolvedStations.find((s) => s.id === targetStationId) || null,
+    [resolvedStations, targetStationId],
   );
 
   const fitViewport = useCallback(
     (w: number, h: number) => {
       const pts: Array<{ lat: number; lng: number }> = [];
+
+      if (hasActiveFilter && resolvedStations.length > 0) {
+        const focusPool =
+          highlightedStationIds && highlightedStationIds.length > 0
+            ? resolvedStations.filter((s) => highlightedStationIds.includes(s.id))
+            : [];
+        const matchedSlice =
+          focusPool.length > 0 ? focusPool : resolvedStations.slice(0, 6);
+
+        for (const s of matchedSlice) {
+          pts.push({ lat: s.lat as number, lng: s.lng as number });
+        }
+        if (
+          driverLocation &&
+          targetStation &&
+          typeof targetStation.lat === 'number' &&
+          typeof targetStation.lng === 'number'
+        ) {
+          const distKm = haversineDistanceKm(driverLocation, {
+            lat: targetStation.lat,
+            lng: targetStation.lng,
+          });
+          if (distKm < 40) {
+            pts.push({ lat: driverLocation.lat, lng: driverLocation.lng });
+          }
+        }
+        return computeFitBoundsViewport(pts, w, h, 56, 2, 14);
+      }
+
       if (driverLocation) {
         pts.push({ lat: driverLocation.lat, lng: driverLocation.lng });
       }
@@ -135,9 +212,15 @@ export function InteractiveFallbackMap({
       if (pts.length === 0) {
         return { ...DEFAULT_CENTER, zoom: 12 };
       }
-      return computeFitBoundsViewport(pts, w, h, 56, 6, 15);
+      return computeFitBoundsViewport(pts, w, h, 56, 2, 15);
     },
-    [driverLocation, targetStation, resolvedStations],
+    [
+      driverLocation,
+      targetStation,
+      resolvedStations,
+      hasActiveFilter,
+      highlightedStationIds,
+    ],
   );
 
   const [viewport, setViewport] = useState<{
@@ -150,6 +233,7 @@ export function InteractiveFallbackMap({
   const [popupStationId, setPopupStationId] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [followDriver, setFollowDriver] = useState(true);
+  const [pickPointMode, setPickPointMode] = useState(false);
 
   const dragRef = useRef<{
     pointerId: number;
@@ -222,10 +306,12 @@ export function InteractiveFallbackMap({
       targetStation?.id || 'none',
       targetStation?.lat?.toFixed(3) || 'none',
       resolvedStations.length,
+      hasActiveFilter ? filterFocusKey : '',
     ].join('|');
 
     if (lastFitKeyRef.current !== fitKey) {
       lastFitKeyRef.current = fitKey;
+      setPopupStationId(null);
       setViewport(fitViewport(size.width, size.height));
       return;
     }
@@ -245,6 +331,8 @@ export function InteractiveFallbackMap({
     targetStation?.id,
     targetStation?.lat,
     resolvedStations.length,
+    hasActiveFilter,
+    filterFocusKey,
     fitViewport,
     size.width,
     size.height,
@@ -253,6 +341,40 @@ export function InteractiveFallbackMap({
   useEffect(() => {
     onViewportChangeRef.current?.(viewport);
   }, [viewport]);
+
+  // Smooth wheel zoom support (Zoom 2 World -> 18 Street)
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const step = e.deltaY < 0 ? 0.5 : -0.5;
+      setViewport((prev) => ({
+        ...prev,
+        zoom: Math.max(2, Math.min(18, Math.round((prev.zoom + step) * 2) / 2)),
+      }));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
+
+  // Recenter smoothly onto user blue dot when triggered externally
+  const prevCenterNonceRef = useRef(0);
+  useEffect(() => {
+    if (centerOnDriverNonce > 0 && centerOnDriverNonce !== prevCenterNonceRef.current) {
+      prevCenterNonceRef.current = centerOnDriverNonce;
+      setPopupStationId(null);
+      setFollowDriver(true);
+      if (driverLocation) {
+        setViewport((prev) => ({
+          ...prev,
+          lat: driverLocation.lat,
+          lng: driverLocation.lng,
+          zoom: driverLocation.isLive ? Math.max(prev.zoom, 13) : 12,
+        }));
+      }
+    }
+  }, [centerOnDriverNonce, driverLocation]);
 
   // Fetch real road route from server Google Routes API proxy (or smooth direct line if unavailable)
   useEffect(() => {
@@ -352,7 +474,7 @@ export function InteractiveFallbackMap({
     lang,
   ]);
 
-  const tileZoom = Math.max(4, Math.min(18, Math.round(viewport.zoom)));
+  const tileZoom = Math.max(2, Math.min(18, Math.round(viewport.zoom)));
   const tileScale = Math.pow(2, viewport.zoom - tileZoom);
   const centerWorldAtTileZoom = useMemo(
     () => latLngToWorldPoint(viewport.lat, viewport.lng, tileZoom),
@@ -516,13 +638,46 @@ export function InteractiveFallbackMap({
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
+
+    const movedPx = Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY);
+    if (pickPointMode && onOriginSelected && movedPx < 6 && containerRef.current) {
+      const rect = containerRef.current.getBoundingClientRect();
+      const xPx = e.clientX - rect.left;
+      const yPx = e.clientY - rect.top;
+      const pt = pixelOffsetToLatLng(
+        viewport.lat,
+        viewport.lng,
+        viewport.zoom,
+        xPx - rect.width / 2,
+        yPx - rect.height / 2,
+      );
+      setPickPointMode(false);
+      setFollowDriver(false);
+      onOriginSelected({
+        lat: pt.lat,
+        lng: pt.lng,
+        label: t.manualMapPointLabel,
+        isLive: false,
+      });
+    }
   }
 
   function handleZoomDelta(delta: number) {
     setViewport((prev) => ({
       ...prev,
-      zoom: Math.max(5, Math.min(17, Math.round((prev.zoom + delta) * 2) / 2)),
+      zoom: Math.max(2, Math.min(18, Math.round((prev.zoom + delta) * 2) / 2)),
     }));
+  }
+
+  function handleFitAllStations() {
+    setFollowDriver(false);
+    const pts = resolvedStations.map((s) => ({
+      lat: s.lat as number,
+      lng: s.lng as number,
+    }));
+    if (pts.length > 0) {
+      setViewport(computeFitBoundsViewport(pts, size.width, size.height, 48, 2, 13));
+    }
   }
 
   return (
@@ -534,7 +689,7 @@ export function InteractiveFallbackMap({
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
       className={`relative h-full w-full select-none overflow-hidden ${
-        isDragging ? 'cursor-grabbing' : 'cursor-grab'
+        pickPointMode ? 'cursor-crosshair' : isDragging ? 'cursor-grabbing' : 'cursor-grab'
       } ${
         mapLayerMode === 'satellite'
           ? 'bg-[#09090B]'
@@ -648,7 +803,7 @@ export function InteractiveFallbackMap({
         </svg>
       )}
 
-      {/* Driver Origin Marker + Real-time Accuracy Halo & Heading */}
+      {/* Driver Origin Blue Dot Marker + Real-time Accuracy Halo & Heading */}
       {driverPixel && (() => {
         const accuracyRadiusPx =
           driverLocation?.isLive && driverLocation.accuracy
@@ -669,9 +824,16 @@ export function InteractiveFallbackMap({
           typeof driverLocation.heading === 'number' &&
           Number.isFinite(driverLocation.heading);
 
+        const nonLiveOriginLabel =
+          locationMode === 'custom'
+            ? t.gpsSourceMapPointLabel
+            : driverLocation?.label
+              ? localizeCity(driverLocation.label)
+              : t.gpsSourceCityLabel;
+
         return (
           <div
-            className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-1/2 transition-[left,top] duration-300 ease-out"
+            className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-1/2 transition-[left,top] duration-300 ease-out"
             style={{ left: `${driverPixel.x}px`, top: `${driverPixel.y}px` }}
           >
             {accuracyRadiusPx > 4 && (
@@ -685,80 +847,119 @@ export function InteractiveFallbackMap({
                 className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[#2563EB]/45 bg-[#2563EB]/12 transition-all duration-300"
               />
             )}
-            {driverLocation?.isLive ? (
-              <div
-                data-testid="live-driver-marker"
-                className="relative flex items-center justify-center"
-              >
-                {hasHeading && (
-                  <svg
-                    viewBox="0 0 64 64"
-                    aria-hidden="true"
-                    style={{ transform: `rotate(${driverLocation.heading}deg)` }}
-                    className="pointer-events-none absolute h-16 w-16 transition-transform duration-300"
-                  >
-                    <path
-                      d="M32 32 L18 6 A28 28 0 0 1 46 6 Z"
-                      fill="rgba(37, 99, 235, 0.24)"
-                      stroke="rgba(37, 99, 235, 0.7)"
-                      strokeWidth="1.2"
-                    />
-                  </svg>
-                )}
+            <div
+              data-testid={driverLocation?.isLive ? 'live-driver-marker' : 'user-blue-dot-marker'}
+              data-origin-mode={driverLocation?.isLive ? 'gps' : locationMode}
+              data-lat={driverLocation ? String(driverLocation.lat) : undefined}
+              data-lng={driverLocation ? String(driverLocation.lng) : undefined}
+              className="relative flex flex-col items-center justify-center"
+            >
+              {hasHeading && (
+                <svg
+                  viewBox="0 0 64 64"
+                  aria-hidden="true"
+                  style={{ transform: `rotate(${driverLocation.heading}deg)` }}
+                  className="pointer-events-none absolute h-16 w-16 transition-transform duration-300"
+                >
+                  <path
+                    d="M32 32 L18 6 A28 28 0 0 1 46 6 Z"
+                    fill="rgba(37, 99, 235, 0.25)"
+                    stroke="rgba(37, 99, 235, 0.65)"
+                    strokeWidth="1.2"
+                  />
+                </svg>
+              )}
+              {driverLocation?.isLive && (
                 <span
                   aria-hidden="true"
-                  className="absolute h-10 w-10 animate-ping rounded-full bg-[#2563EB]/30"
+                  className="absolute h-8 w-8 animate-ping rounded-full bg-[#2563EB]/35"
                 />
-                <span className="relative inline-flex items-center gap-1 rounded-full border-2 border-white bg-[#18181B] px-2.5 py-1 text-[11px] font-bold text-white shadow-md whitespace-nowrap">
-                  <span className="h-2 w-2 rounded-full bg-[#16A34A]" />
-                  <span>{t.driverMarkerSelf} · LIVE</span>
-                  {speedLabel && (
-                    <span className="font-mono-tabular text-[10px] text-[#93C5FD]">
-                      · {speedLabel}
-                    </span>
-                  )}
+              )}
+              <span
+                aria-hidden="true"
+                className="absolute h-6 w-6 rounded-full bg-[#2563EB]/20"
+              />
+              <span
+                title={driverLocation?.isLive ? t.liveGpsActive : nonLiveOriginLabel}
+                className="relative h-4 w-4 rounded-full border-[2.5px] border-white bg-[#2563EB] shadow-[0_2px_8px_rgba(37,99,235,0.6)]"
+              />
+              {driverLocation?.isLive ? (
+                <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-[#18181B]/90 px-1.5 py-0.5 text-[9px] font-bold text-white shadow-sm whitespace-nowrap">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#22C55E]" />
+                  <span>
+                    {t.driverMarkerSelf} · LIVE{speedLabel ? ` · ${speedLabel}` : ''}
+                  </span>
                 </span>
-              </div>
-            ) : (
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-full border-2 border-white bg-[#18181B] text-xs font-bold text-white shadow-md">
-                {t.driverMarkerSelf}
-              </span>
-            )}
+              ) : (
+                <span className="mt-1 inline-flex items-center rounded-full bg-[#18181B]/85 px-1.5 py-0.5 text-[9px] font-bold text-white shadow-sm whitespace-nowrap">
+                  {nonLiveOriginLabel}
+                </span>
+              )}
+            </div>
           </div>
         );
       })()}
 
-      {/* Gas Station Markers */}
+      {/* Gas Station Live Price + Delta Markers */}
       {resolvedStations.map((station) => {
         const pos = projectLatLng(station.lat as number, station.lng as number);
         if (
-          pos.x < -40 ||
-          pos.x > size.width + 40 ||
-          pos.y < -40 ||
-          pos.y > size.height + 40
+          pos.x < -80 ||
+          pos.x > size.width + 80 ||
+          pos.y < -60 ||
+          pos.y > size.height + 60
         ) {
           return null;
         }
         const isTarget = station.id === targetStationId;
-        const isSelected = station.id === selectedStationId;
+        const isSelected = station.id === selectedStationId || station.id === popupStationId;
+        const matchIdx = highlightedStationIds
+          ? highlightedStationIds.indexOf(station.id)
+          : -1;
+        const isTopMatch = Boolean(hasActiveFilter && matchIdx >= 0);
         const isMaint = station.operationalStatus === 'maintenance';
         const isBusy = station.operationalStatus === 'busy';
-        const matches = station.supportsSelectedFuel;
-        const bgClass = isMaint
-          ? 'bg-[#64748B] opacity-75'
+
+        const displayFuel: FuelCode =
+          fuelFilter !== 'all' &&
+          station.prices[fuelFilter] &&
+          isFuelEnabledOnStation(station, fuelFilter)
+            ? fuelFilter
+            : station.prices.metan && isFuelEnabledOnStation(station, 'metan')
+              ? 'metan'
+              : station.prices.propan && isFuelEnabledOnStation(station, 'propan')
+                ? 'propan'
+                : station.prices.ai92
+                  ? 'ai92'
+                  : 'ai95';
+        const priceVal = station.prices[displayFuel];
+        const snap = station.priceSnapshots?.[displayFuel];
+        const deltaUzs = snap?.deltaUzs ?? 0;
+
+        const pillToneClass = isMaint
+          ? 'border-[#DC2626]/60 bg-[#71717A] text-white opacity-85'
           : isTarget
-            ? 'bg-[#16A34A] scale-110 ring-4 ring-[#16A34A]/25'
-            : isBusy
-              ? 'bg-[#D97706] ring-2 ring-[#D97706]/30'
-              : matches || isSelected
-                ? 'bg-[#2563EB] ring-2 ring-[#2563EB]/20'
-                : 'bg-[#64748B]';
+            ? 'border-white bg-[#16A34A] text-white ring-2 ring-[#16A34A]/30 scale-105'
+            : isSelected
+              ? 'border-white bg-[#2563EB] text-white ring-2 ring-[#2563EB]/30 scale-105'
+              : isTopMatch
+                ? 'border-[#2563EB] bg-[var(--dz-surface)] text-[var(--dz-ink)] ring-2 ring-[#2563EB]/35'
+                : 'border-[var(--dz-border-strong)] bg-[var(--dz-surface)] text-[var(--dz-ink)] hover:border-[#2563EB]';
+
+        const dotColor = isMaint
+          ? 'bg-[#FCA5A5]'
+          : isBusy
+            ? 'bg-[#FBBF24]'
+            : isTarget || isSelected
+              ? 'bg-[#86EFAC]'
+              : 'bg-[#16A34A]';
 
         return (
           <button
             key={station.id}
             type="button"
             data-testid={`fallback-station-pin-${station.id}`}
+            data-pin-priority={isTarget ? 'target' : isTopMatch ? 'match' : 'default'}
             onClick={() => {
               onSelectStation(station.id);
               setPopupStationId(station.id);
@@ -768,22 +969,59 @@ export function InteractiveFallbackMap({
             style={{
               left: `${pos.x}px`,
               top: `${pos.y}px`,
-              zIndex: isTarget ? 18 : isSelected ? 15 : 10,
+              zIndex: isTarget
+                ? 28
+                : isTopMatch
+                  ? 24 - Math.min(matchIdx, 5)
+                  : isSelected
+                    ? 18
+                    : 10,
             }}
-            className="dz-focus group absolute -translate-x-1/2 -translate-y-full transition-transform duration-150 hover:scale-115"
+            className="dz-focus group absolute -translate-x-1/2 -translate-y-full transition-transform duration-150 hover:scale-105"
           >
             <span
-              className={`relative flex h-8 w-8 items-center justify-center rounded-full border-2 border-white text-xs font-bold text-white shadow-md ${bgClass}`}
+              className={`relative inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold shadow-md whitespace-nowrap ${pillToneClass} ${
+                pegmanDragging ? 'ring-2 ring-[#38BDF8]' : ''
+              }`}
             >
-              {pegmanDragging && (
+              {isTopMatch && (
                 <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -inset-2 animate-pulse rounded-full border-2 border-[#38BDF8] bg-[#38BDF8]/25"
-                />
+                  className={`font-mono-tabular text-[10px] font-extrabold ${
+                    isTarget || isSelected ? 'text-white' : 'text-[#2563EB] dark:text-[#60A5FA]'
+                  }`}
+                >
+                  #{matchIdx + 1}
+                </span>
               )}
-              <span className="relative">{isMaint ? '!' : isTarget ? '★' : '⛽'}</span>
+              <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotColor}`} />
+              <span className="font-mono-tabular">
+                {typeof priceVal === 'number' ? formatMoney(priceVal) : fuelShortLabel(displayFuel)}
+              </span>
+              {deltaUzs !== 0 && !isMaint && (
+                <span
+                  className={`font-mono-tabular text-[9px] font-extrabold ${
+                    isTarget || isSelected
+                      ? 'text-white/90'
+                      : deltaUzs > 0
+                        ? 'text-[#B45309] dark:text-[#FBBF24]'
+                        : 'text-[#15803D] dark:text-[#4ADE80]'
+                  }`}
+                >
+                  {deltaUzs > 0 ? `▲+${deltaUzs}` : `▼${deltaUzs}`}
+                </span>
+              )}
             </span>
-            <span className="mx-auto block h-1.5 w-1.5 -translate-y-0.5 rotate-45 bg-white shadow-sm" />
+            <span
+              className={`mx-auto block h-2 w-2 -translate-y-1 rotate-45 shadow-xs ${
+                isMaint
+                  ? 'bg-[#71717A]'
+                  : isTarget
+                    ? 'bg-[#16A34A]'
+                    : isSelected
+                      ? 'bg-[#2563EB]'
+                      : 'bg-[var(--dz-surface)] border-r border-b border-[var(--dz-border-strong)]'
+              }`}
+            />
           </button>
         );
       })}
@@ -851,17 +1089,26 @@ export function InteractiveFallbackMap({
             </span>
           </div>
 
-          {/* All available fuel types and prices */}
-          <div className="mt-2 grid grid-cols-2 gap-1.5">
+          {/* All available fuel types and live prices */}
+          <div className="mt-2">
+            <MarketLiveIndicator
+              marketMode={marketMode}
+              lastUpdatedAt={lastPriceUpdateAt}
+              compact
+              testId="fallback-map-live-indicator"
+            />
+          </div>
+          <div className="mt-1.5 grid grid-cols-2 gap-1.5">
             {(['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]).map((code) => {
               const price = popupStation.prices[code];
               if (!price) return null;
               const enabled = isFuelEnabledOnStation(popupStation, code);
               const isHighlighted = enabled && code === popupFuelCode;
+              const snap = popupStation.priceSnapshots?.[code];
               return (
                 <div
                   key={code}
-                  className={`flex items-center justify-between gap-1 rounded-lg border px-2 py-1 text-[10px] ${
+                  className={`flex flex-col justify-between gap-0.5 rounded-lg border px-2 py-1 text-[10px] ${
                     !enabled
                       ? 'border-[var(--dz-border)] bg-[var(--dz-bg)] opacity-50 line-through'
                       : isHighlighted
@@ -869,10 +1116,13 @@ export function InteractiveFallbackMap({
                         : 'border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] text-[var(--dz-ink)]'
                   }`}
                 >
-                  <span className="truncate font-semibold">{fuelShortLabel(code)}</span>
-                  <span className="font-mono-tabular shrink-0 font-bold">
-                    {enabled ? formatMoney(price) : t.creatorFuelOff}
-                  </span>
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="truncate font-semibold">{fuelShortLabel(code)}</span>
+                    <span className="font-mono-tabular shrink-0 font-bold">
+                      {enabled ? formatMoney(price) : t.creatorFuelOff}
+                    </span>
+                  </div>
+                  {enabled && <PriceDeltaTag snapshot={snap} compact />}
                 </div>
               );
             })}
@@ -897,7 +1147,7 @@ export function InteractiveFallbackMap({
             </span>
           </div>
 
-          <div className="mt-2.5 flex items-center gap-1.5">
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               disabled={popupStation.operationalStatus === 'maintenance'}
@@ -907,7 +1157,7 @@ export function InteractiveFallbackMap({
                   fuelFilter !== 'all' ? fuelFilter : undefined,
                 )
               }
-              className="dz-focus inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[var(--dz-primary)] px-2.5 text-xs font-semibold text-white hover:bg-[var(--dz-primary-hover)] disabled:opacity-50"
+              className="dz-focus inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[var(--dz-primary)] px-2.5 text-xs font-semibold text-white hover:bg-[var(--dz-primary-hover)] disabled:opacity-50"
             >
               <Navigation className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{t.refuelHereBtn}</span>
@@ -920,11 +1170,12 @@ export function InteractiveFallbackMap({
                 })}
                 target="_blank"
                 rel="noopener noreferrer"
+                data-testid="fallback-popup-gmaps-btn"
                 title={t.openGoogleMapsBtn}
-                aria-label={t.openGoogleMapsBtn}
-                className="dz-focus inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] text-xs font-semibold text-[var(--dz-ink)] hover:border-[var(--dz-primary)] hover:text-[var(--dz-primary)]"
+                className="dz-focus inline-flex h-9 items-center justify-center gap-1 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-2.5 text-[11px] font-semibold text-[var(--dz-ink)] hover:border-[var(--dz-primary)] hover:text-[var(--dz-primary)] whitespace-nowrap"
               >
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{t.openGoogleMapsBtn}</span>
               </a>
             )}
             {onOpen360 && (
@@ -932,7 +1183,7 @@ export function InteractiveFallbackMap({
                 type="button"
                 data-testid="fallback-popup-360-btn"
                 onClick={() => onOpen360(popupStation)}
-                className="dz-focus inline-flex h-10 items-center justify-center gap-1 rounded-xl border border-[var(--dz-primary)]/40 bg-[var(--dz-surface-tint)] px-2.5 text-xs font-bold text-[var(--dz-primary)] dark:text-[#60A5FA] hover:bg-[var(--dz-primary)]/15"
+                className="dz-focus inline-flex h-9 items-center justify-center gap-1 rounded-xl border border-[var(--dz-primary)]/40 bg-[var(--dz-surface-tint)] px-2.5 text-xs font-bold text-[var(--dz-primary)] dark:text-[#60A5FA] hover:bg-[var(--dz-primary)]/15"
                 title={t.mapView360Btn}
               >
                 <Globe className="h-3.5 w-3.5" aria-hidden="true" />
@@ -944,7 +1195,7 @@ export function InteractiveFallbackMap({
         );
       })()}
 
-      {/* Map Controls: External Google Maps + Zoom + Recenter */}
+      {/* Map Controls: External Google Maps + Zoom + All Uzbekistan + My Location */}
       <div className="absolute right-3 top-[92px] sm:top-3 z-20 flex flex-col items-end gap-2">
         <a
           href={externalMapsUrl}
@@ -976,36 +1227,74 @@ export function InteractiveFallbackMap({
           </button>
           <button
             type="button"
-            data-testid="map-follow-driver-btn"
-            aria-pressed={followDriver}
-            title={
-              followDriver && driverLocation?.isLive
-                ? t.mapFollowingDriver
-                : t.mapFollowDriverBtn
-            }
-            onClick={() => {
-              setFollowDriver(true);
-              if (driverLocation?.isLive) {
-                setViewport((prev) => ({
-                  ...prev,
-                  lat: driverLocation.lat,
-                  lng: driverLocation.lng,
-                  zoom: Math.max(prev.zoom, 13),
-                }));
-              } else {
-                setViewport(fitViewport(size.width, size.height));
-              }
-            }}
-            aria-label={t.mapFollowDriverBtn}
-            className={`dz-focus flex h-8 w-8 items-center justify-center border-t border-[var(--dz-border)] transition-colors ${
-              followDriver && driverLocation?.isLive
-                ? 'bg-[var(--dz-success-bg)] text-[var(--dz-success)]'
-                : 'text-[var(--dz-primary)] dark:text-[#60A5FA] hover:bg-[var(--dz-surface-tint)]'
-            }`}
+            data-testid="map-fit-uzbekistan-btn"
+            onClick={handleFitAllStations}
+            title={t.mapFitUzbekistanBtn}
+            aria-label={t.mapFitUzbekistanBtn}
+            className="dz-focus flex h-8 w-8 items-center justify-center border-t border-[var(--dz-border)] text-[var(--dz-ink-secondary)] transition-colors hover:bg-[var(--dz-surface-tint)] hover:text-[var(--dz-primary)]"
           >
-            <Crosshair className="h-3.5 w-3.5" aria-hidden="true" />
+            <Globe className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         </div>
+      </div>
+
+      {pickPointMode && (
+        <div
+          data-testid="pick-map-point-banner"
+          className="pointer-events-none absolute left-1/2 top-16 z-30 -translate-x-1/2 rounded-xl border border-[var(--dz-primary)] bg-[var(--dz-surface)]/95 px-3 py-1.5 text-xs font-semibold text-[var(--dz-primary)] shadow-md backdrop-blur-md whitespace-nowrap"
+        >
+          {t.pickMapPointActiveHint}
+        </div>
+      )}
+
+      {/* My Location + Manual Pick-on-Map Controls */}
+      <div className="absolute bottom-8 left-3 z-20 flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          data-testid="map-follow-driver-btn"
+          aria-pressed={followDriver}
+          onClick={() => {
+            setPickPointMode(false);
+            setFollowDriver(true);
+            onRequestMyLocation?.();
+            if (driverLocation) {
+              setViewport((prev) => ({
+                ...prev,
+                lat: driverLocation.lat,
+                lng: driverLocation.lng,
+                zoom: Math.max(prev.zoom, 13),
+              }));
+            } else {
+              setViewport(fitViewport(size.width, size.height));
+            }
+          }}
+          aria-label={t.locationModeMyLocation}
+          className={`dz-focus inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold shadow-md backdrop-blur-md transition-all ${
+            followDriver && driverLocation?.isLive
+              ? 'border-[var(--dz-success)]/50 bg-[var(--dz-success-bg)]/95 text-[var(--dz-success)]'
+              : 'border-[var(--dz-border)] bg-[var(--dz-surface)]/95 text-[var(--dz-ink)] hover:border-[var(--dz-primary)] hover:text-[var(--dz-primary)]'
+          }`}
+        >
+          <Crosshair className="h-3.5 w-3.5 text-[#2563EB]" aria-hidden="true" />
+          <span>{t.locationModeMyLocation}</span>
+        </button>
+
+        {onOriginSelected && (
+          <button
+            type="button"
+            data-testid="pick-map-point-btn"
+            aria-pressed={pickPointMode}
+            onClick={() => setPickPointMode((prev) => !prev)}
+            className={`dz-focus inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold shadow-md backdrop-blur-md transition-all ${
+              pickPointMode
+                ? 'border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white'
+                : 'border-[var(--dz-border)] bg-[var(--dz-surface)]/95 text-[var(--dz-ink-secondary)] hover:border-[var(--dz-primary)] hover:text-[var(--dz-primary)]'
+            }`}
+          >
+            <Navigation className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{t.pickMapPointBtn}</span>
+          </button>
+        )}
       </div>
 
       {/* Subtle Map Attribution */}

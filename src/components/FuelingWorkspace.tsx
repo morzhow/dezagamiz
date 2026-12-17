@@ -38,6 +38,7 @@ import {
   filterStationsByCity,
   formatBayQrPayload,
   formatCoordinates,
+  formatDistanceShort,
   formatLocationAge,
   formatRouteDuration,
   formatSpeedKmh,
@@ -61,13 +62,17 @@ import type {
   FuelOrder,
   FuelStation,
   GeoPermissionState,
+  GpsErrorCode,
   LatLngPoint,
   LocationSourceMode,
+  MarketPricingMode,
   SessionPayload,
   StationCityFilter,
   StationSortMode,
 } from '../types/dezagamiz';
+import { GeolocationStatusBar } from './GeolocationStatusBar';
 import { LiveFuelingTracker } from './LiveFuelingTracker';
+import { MarketLiveIndicator, PriceDeltaTag } from './PriceDeltaTag';
 import heroStationImg from '../assets/images/hero_station_uzbekistan_1794645013755.jpg';
 import {
   StationsMapView,
@@ -90,6 +95,7 @@ interface FuelingWorkspaceProps {
   locatingGps?: boolean;
   liveGpsActive?: boolean;
   gpsError?: string | null;
+  gpsErrorCode?: GpsErrorCode | null;
   onToggleLiveGps?: (enable?: boolean) => void;
   onSelectCity?: (city: StationCityFilter) => void;
   onStationsResolved?: (
@@ -123,6 +129,9 @@ interface FuelingWorkspaceProps {
   isGuest?: boolean;
   guestExpiresAt?: string | null;
   onUpgradeFromGuest?: () => void;
+  marketMode?: MarketPricingMode;
+  lastPriceUpdateAt?: number;
+  cityCenterNonce?: number;
 }
 
 const AMOUNT_PRESETS = [50000, 100000, 200000, 300000];
@@ -184,6 +193,7 @@ export function FuelingWorkspace({
   locatingGps = false,
   liveGpsActive = false,
   gpsError = null,
+  gpsErrorCode = null,
   onToggleLiveGps,
   onSelectCity,
   onStationsResolved,
@@ -207,6 +217,9 @@ export function FuelingWorkspace({
   isGuest = false,
   guestExpiresAt: _guestExpiresAt = null,
   onUpgradeFromGuest,
+  marketMode,
+  lastPriceUpdateAt,
+  cityCenterNonce = 0,
 }: FuelingWorkspaceProps) {
   const {
     t,
@@ -319,6 +332,7 @@ export function FuelingWorkspace({
   );
   const [routeLoading, setRouteLoading] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [centerOnDriverNonce, setCenterOnDriverNonce] = useState(0);
   const [repeatAppliedBanner, setRepeatAppliedBanner] = useState<string | null>(
     null,
   );
@@ -852,6 +866,7 @@ export function FuelingWorkspace({
             : activeCard!.id,
         bayCode: bayCodeInput.trim(),
         idempotencyKey: idempotencyKeyRef.current,
+        expectedPricePerUnit: pricePerUnit,
       });
       idempotencyKeyRef.current = `ord-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
       if (payload.activeOrder) {
@@ -1082,8 +1097,18 @@ export function FuelingWorkspace({
               <MapPin className="h-4 w-4 shrink-0 text-[var(--dz-primary)]" aria-hidden="true" />
               <span className="truncate">{t.compactLocationTitle}</span>
               {geoPermission === 'granted' && driverLocation?.isLive && (
-                <span className="rounded-md bg-[var(--dz-success-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--dz-success)]">
-                  LIVE{typeof driverLocation.accuracy === 'number' ? ` ±${driverLocation.accuracy}${t.meterUnit}` : ''}
+                <span
+                  data-testid="fuel-live-gps-telemetry"
+                  className="inline-flex items-center gap-1 rounded-md bg-[var(--dz-success-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--dz-success)]"
+                >
+                  <span>
+                    LIVE{typeof driverLocation.accuracy === 'number' ? ` ±${driverLocation.accuracy}${t.meterUnit}` : ''}
+                  </span>
+                  {driverLocation.updatedAt && (
+                    <span className="font-normal opacity-90">
+                      · {formatLocationAge(driverLocation.updatedAt, nowMs, lang)}
+                    </span>
+                  )}
                 </span>
               )}
             </div>
@@ -1124,7 +1149,13 @@ export function FuelingWorkspace({
                 <button
                   type="button"
                   data-testid="fuel-live-gps-btn"
-                  onClick={() => onToggleLiveGps()}
+                  onClick={() => {
+                    if (!liveGpsActive) {
+                      setSortMode('nearest');
+                      setCenterOnDriverNonce((n) => n + 1);
+                    }
+                    onToggleLiveGps();
+                  }}
                   className={`dz-focus inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
                     liveGpsActive
                       ? 'border-[#16A34A]/40 bg-[var(--dz-success-bg)] text-[var(--dz-success)]'
@@ -1166,8 +1197,34 @@ export function FuelingWorkspace({
             </div>
           </div>
 
+          <GeolocationStatusBar
+            driverLocation={driverLocation}
+            locationMode={locationMode}
+            selectedCity={selectedCity}
+            geoPermission={geoPermission}
+            gpsError={gpsError}
+            gpsErrorCode={gpsErrorCode}
+            locatingGps={locatingGps}
+            onRetryGps={
+              onToggleLiveGps
+                ? () => {
+                    setSortMode('nearest');
+                    setCenterOnDriverNonce((n) => n + 1);
+                    onToggleLiveGps(true);
+                  }
+                : undefined
+            }
+            onSelectCity={onSelectCity}
+            showCityQuickPick={Boolean(gpsError || gpsErrorCode || geoPermission === 'denied')}
+            testId="fuel-geo-status-bar"
+          />
+
           {gpsError && (
-            <div className="dz-feedback-enter rounded-xl border border-[#F5D6A7] dark:border-amber-800 bg-[#FFFBEB] dark:bg-amber-950/70 px-3.5 py-2 text-xs font-medium text-[#92400E] dark:text-amber-200">
+            <div
+              data-testid="fuel-gps-error-banner"
+              className="sr-only"
+              aria-hidden="true"
+            >
               {gpsError}
             </div>
           )}
@@ -1219,8 +1276,8 @@ export function FuelingWorkspace({
               >
                 {rankedStationsForMap.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {localizeCity(s.city)} — {localizeStationName(s.id, s.name)} ({s.straightDistanceKm ?? s.distanceKm}{' '}
-                    {t.distanceKmUnit})
+                    {localizeCity(s.city)} — {localizeStationName(s.id, s.name)} (
+                    {formatDistanceShort(s.straightDistanceKm ?? s.distanceKm, lang)})
                   </option>
                 ))}
               </select>
@@ -1260,7 +1317,7 @@ export function FuelingWorkspace({
                     >
                       <div className="flex items-center justify-between gap-1.5">
                         <span className="rounded bg-[var(--dz-primary)]/10 px-1.5 py-0.5 font-mono-tabular text-[10px] font-bold text-[var(--dz-primary)]">
-                          #{idx + 1} · {dist} {t.distanceKmUnit} · ~{estimateDriveTimeMinutes(dist)} {t.unitMinShort}
+                          #{idx + 1} · {formatDistanceShort(dist, lang)} · ~{estimateDriveTimeMinutes(dist)} {t.unitMinShort}
                         </span>
                         <span className="font-mono-tabular text-[10px] font-semibold text-[var(--dz-success)]">
                           {t.freeBaysCount} {st.freeBaysForFuel} {t.freeBaysOfConnector} {st.bays.length}
@@ -1316,9 +1373,10 @@ export function FuelingWorkspace({
                   <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-[var(--dz-ink-secondary)]">
                     <span className="font-mono-tabular font-semibold text-[var(--dz-ink)]">
                       {t.routeDistanceLabel}:{' '}
-                      {routeDistanceKm !== null
-                        ? `${routeDistanceKm} ${t.distanceKmUnit}`
-                        : `${station.distanceKm} ${t.distanceKmUnit}`}
+                      {formatDistanceShort(
+                        routeDistanceKm !== null ? routeDistanceKm : station.distanceKm,
+                        lang,
+                      )}
                     </span>
                     <span className="font-mono-tabular font-semibold text-[var(--dz-primary)]">
                       {t.routeEtaLabel}:{' '}
@@ -1326,7 +1384,9 @@ export function FuelingWorkspace({
                         ? t.routeBuilding
                         : computedRoute && computedRoute.stationId === station.id
                           ? formatRouteDuration(computedRoute.durationMillis, lang)
-                          : '—'}
+                          : `~${estimateDriveTimeMinutes(
+                              routeDistanceKm !== null ? routeDistanceKm : station.distanceKm,
+                            )} ${t.unitMinShort}`}
                     </span>
                     {driverLocation && (
                       <span className="font-mono-tabular text-[var(--dz-ink-muted)]">
@@ -1362,6 +1422,36 @@ export function FuelingWorkspace({
                 )}
               </div>
 
+              {(gpsError ||
+                ((geoPermission === 'denied' || geoPermission === 'unsupported') &&
+                  (!driverLocation || selectedCity === 'all'))) && (
+                <div
+                  data-testid="fuel-geo-fallback-banner"
+                  className="dz-feedback-enter flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#F5D6A7] dark:border-amber-800 bg-[#FFFBEB] dark:bg-amber-950/70 px-3 py-2 text-xs font-medium text-[#92400E] dark:text-amber-200"
+                >
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>
+                      {gpsError || `${t.locationBlockedHint} ${t.geoFallbackCityNotice}`}
+                    </span>
+                  </div>
+                  {onToggleLiveGps && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSortMode('nearest');
+                        setCenterOnDriverNonce((n) => n + 1);
+                        onToggleLiveGps(true);
+                      }}
+                      className="dz-focus inline-flex shrink-0 items-center gap-1 rounded-lg border border-[var(--dz-primary)]/40 bg-[var(--dz-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--dz-primary)] hover:bg-[var(--dz-surface-tint)]"
+                    >
+                      <Crosshair className="h-3 w-3" aria-hidden="true" />
+                      <span>{t.retryGpsBtn}</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
               <StationsMapView
                 apiKey={mapsApiKey}
                 stations={rankedStationsForMap}
@@ -1370,17 +1460,26 @@ export function FuelingWorkspace({
                 selectedStationId={station.id}
                 fuelFilter={fuelCode}
                 lang={lang}
+                locationMode={locationMode}
                 compact
                 hideOriginSearch
                 showNearbyPlaces
                 showNearbyList
+                centerOnDriverNonce={centerOnDriverNonce + cityCenterNonce}
                 onSelectStation={onSelectStationId}
                 onChooseAndRefuel={handleChooseAndRefuelFromMap}
+                onRequestMyLocation={() => {
+                  setSortMode('nearest');
+                  setCenterOnDriverNonce((n) => n + 1);
+                  onToggleLiveGps?.(true);
+                }}
                 onStationsResolved={onStationsResolved || NOOP}
                 onOriginSelected={onOriginSelected || NOOP}
                 onRouteComputed={setComputedRoute}
                 onRouteLoadingChange={setRouteLoading}
                 onQuotaExceeded={onQuotaExceeded || NOOP}
+                marketMode={marketMode}
+                lastPriceUpdateAt={lastPriceUpdateAt}
               />
 
               {computedRoute &&
@@ -1696,9 +1795,19 @@ export function FuelingWorkspace({
             </div>
           )}
 
+          <div className="mt-2">
+            <MarketLiveIndicator
+              marketMode={marketMode}
+              lastUpdatedAt={lastPriceUpdateAt}
+              nowMs={nowMs}
+              testId="fuel-live-price-indicator"
+            />
+          </div>
+
           <div className="mt-2.5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             {(['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]).map((code) => {
               const price = station.prices[code];
+              const snap = station.priceSnapshots?.[code];
               const fuelEnabled = isFuelEnabledOnStation(station, code);
               const baySupportsFuel =
                 Boolean(price) &&
@@ -1722,7 +1831,7 @@ export function FuelingWorkspace({
                   data-testid={`fuel-option-${code}`}
                   disabled={!baySupportsFuel}
                   onClick={() => handleSelectFuelWithCarGuard(code)}
-                  className={`dz-focus flex min-h-[68px] flex-col items-start justify-between rounded-xl border p-3 text-left transition-colors ${
+                  className={`dz-focus flex min-h-[78px] flex-col items-start justify-between rounded-xl border p-3 text-left transition-colors ${
                     !baySupportsFuel
                       ? 'cursor-not-allowed border-[var(--dz-border)] bg-[var(--dz-bg)] opacity-45'
                       : !carSupportsFuel
@@ -1746,8 +1855,20 @@ export function FuelingWorkspace({
                       />
                     ) : null}
                   </div>
-                  <div className="mt-1.5 font-mono-tabular text-xs font-semibold text-[var(--dz-ink-secondary)]">
-                    {price ? `${formatMoney(price)} / ${fuelUnit(code)}` : t.notAtBay}
+                  <div className="mt-1.5 w-full space-y-0.5">
+                    <div
+                      data-testid={`fuel-option-price-${code}`}
+                      className="font-mono-tabular text-xs font-semibold text-[var(--dz-ink-secondary)]"
+                    >
+                      {price ? `${formatMoney(price)} / ${fuelUnit(code)}` : t.notAtBay}
+                    </div>
+                    {price && fuelEnabled && (
+                      <PriceDeltaTag
+                        snapshot={snap}
+                        compact
+                        testId={`fuel-option-delta-${code}`}
+                      />
+                    )}
                   </div>
                 </button>
               );
@@ -2245,6 +2366,11 @@ export function FuelingWorkspace({
           <div className="mt-1 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-[var(--dz-ink)]">
             <span className="font-semibold">
               {localizeStationName(station.id, station.name)} · №{currentBay.number} · {fuelShortLabel(fuelCode)}
+              {pricePerUnit ? (
+                <span className="ml-1.5 font-mono-tabular font-normal text-[var(--dz-ink-secondary)]">
+                  ({formatMoney(pricePerUnit)}/{fuelUnit(fuelCode)})
+                </span>
+              ) : null}
             </span>
             <span className="font-mono-tabular font-bold">
               ≈ {animatedDisplayVolume.toFixed(2)} {fuelUnit(fuelCode)} · {formatMoney(Math.round(animatedDisplayAmount))}
@@ -2387,19 +2513,22 @@ export function FuelingWorkspace({
           </div>
         </div>
 
-        <div className="rounded-2xl border border-[#27272A] bg-[#18181B] p-6 text-white">
-          <div className="flex items-center gap-2 text-xs font-semibold text-zinc-400">
-            <CarFront className="h-4 w-4 text-white" aria-hidden="true" />
+        <div
+          data-testid="fuel-driver-profile-card"
+          className="rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 text-[var(--dz-ink)] shadow-[var(--dz-shadow-sm)]"
+        >
+          <div className="flex items-center gap-2 text-xs font-semibold text-[var(--dz-ink-secondary)]">
+            <CarFront className="h-4 w-4 text-[var(--dz-primary)] dark:text-[#60A5FA]" aria-hidden="true" />
             <span>{t.driverProfileActive}</span>
           </div>
-          <div className="mt-2 font-display text-lg font-bold text-white">
+          <div className="mt-2 font-display text-lg font-bold text-[var(--dz-ink)]">
             {localizePersonName(user.fullName)}
           </div>
-          <div className="mt-1 font-mono-tabular text-xs text-zinc-300">
+          <div className="mt-1 font-mono-tabular text-xs text-[var(--dz-ink-secondary)]">
             {user.phone} · {localizeCarModel(user.carModel)} ({user.plateNumber})
           </div>
-          <div className="mt-4 flex items-center gap-2 border-t border-white/10 pt-4 text-xs text-zinc-300">
-            <ShieldCheck className="h-4 w-4 shrink-0 text-[#16A34A]" aria-hidden="true" />
+          <div className="mt-4 flex items-center gap-2 border-t border-[var(--dz-border)] pt-4 text-xs text-[var(--dz-ink-secondary)]">
+            <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--dz-success)]" aria-hidden="true" />
             <span>
               {t.cardVerifiedText} (
               {isPayingWithPersonalCard

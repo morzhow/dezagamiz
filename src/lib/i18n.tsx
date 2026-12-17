@@ -683,6 +683,7 @@ export interface TranslationBundle {
   queueHighLabel: string;
   geoFallbackCityNotice: string;
   mapFallbackActiveNote: string;
+  mapFitUzbekistanBtn: string;
   carMatchOk: string;
   carMatchNo: string;
   showcaseBackToApp: string;
@@ -835,6 +836,62 @@ export interface TranslationBundle {
   operationStatusActive: string;
   operationDateTimeLabel: string;
   operationMethodLabel: string;
+  livePriceBadge: string;
+  priceUpdatedJustNow: string;
+  marketModeLabel: string;
+  marketModeStandard: string;
+  marketModeWinterPeak: string;
+  marketModeNightTariff: string;
+  marketModeDiscount: string;
+  priceLockedForOrderNote: string;
+  creatorMarketPricingTitle: string;
+  creatorMarketPricingSub: string;
+  creatorManualPriceAdjustLabel: string;
+  creatorAllFuelsShort: string;
+  creatorResetAdjustmentsBtn: string;
+  creatorMarketUpdatedMsg: string;
+  creatorBaseTariffHint: string;
+  creatorLiveTariffHint: string;
+  creatorSimTickBtn: string;
+  cityPickerTitle: string;
+  cityPickerSubtitle: string;
+  cityPickerConfirmHint: string;
+  cityPickerDetectingIp: string;
+  cityPickerIpDetectedPrefix: string;
+  cityPickerStationCountSuffix: string;
+  cityPickerAllCitiesOption: string;
+  assistantActiveCityLabel: string;
+  assistantAllCitiesLabel: string;
+  veltrixAiFloatingBtn: string;
+  veltrixAiFloatingSubtitle: string;
+  aiChipTodaySpent: string;
+  aiChipMonthStats: string;
+  aiChipCheapestNearby: string;
+  aiChipSafetyRules: string;
+  aiActionShowMap: string;
+  aiActionBuildRoute: string;
+  retryGpsBtn: string;
+  pickMapPointBtn: string;
+  pickMapPointActiveHint: string;
+  gpsUnavailableNoFakeStatus: string;
+  manualMapPointLabel: string;
+  gpsSourceLiveLabel: string;
+  gpsSourceCityLabel: string;
+  gpsSourceMapPointLabel: string;
+  gpsErrorPermissionDenied: string;
+  gpsErrorPositionUnavailable: string;
+  gpsErrorTimeout: string;
+  gpsErrorUnsupported: string;
+  gpsStatusNoCoords: string;
+  gpsUpdatedAtTimeLabel: string;
+  routeFallbackHintLabel: string;
+  budgetQuickCalcLabel: string;
+  stationHoursLabel: string;
+  searchPriorityExactBadge: string;
+  searchPrioritySimilarBadge: string;
+  searchPriorityFuelMatchBadge: string;
+  searchMatchedResultsTitle: string;
+  filterFocusOnMapBtn: string;
 }
 
 const RU: TranslationBundle = {
@@ -1129,7 +1186,7 @@ const RU: TranslationBundle = {
   routeEtaLabel: 'В пути',
   routeBuilding: 'Строим маршрут...',
   refuelHereBtn: 'Заправиться здесь',
-  openGoogleMapsBtn: 'Открыть в Google Картах',
+  openGoogleMapsBtn: 'Маршрут в Google Maps',
   routeStepsTitle: 'Подсказки маршрута',
   findNearestOnMapBtn: 'Найти ближайшую на карте',
   nearestStationRank: 'Ближайшая',
@@ -1160,7 +1217,7 @@ const RU: TranslationBundle = {
   locationGrantBtn: 'Разрешить доступ к геолокации',
   locationGrantedBadge: 'Доступ к локации разрешён',
   locationBlockedHint:
-    'Доступ к геолокации запрещён в браузере. Разрешите его в настройках сайта или выберите город ниже.',
+    'Доступ к геолокации заблокирован в настройках браузера или предпросмотра. Повторите запрос GPS или выберите город / точку на карте.',
   nearestStationsSectionTitle: 'Ближайшие заправки',
   nearestFromMyGps: 'Рядом с вашей геолокацией',
   nearestInCityPrefix: 'Ближайшие в городе',
@@ -1511,8 +1568,9 @@ const RU: TranslationBundle = {
   queueLowLabel: 'Без очереди',
   queueMediumLabel: 'Средняя очередь',
   queueHighLabel: 'Большая очередь',
-  geoFallbackCityNotice: 'Геолокация недоступна — расстояния рассчитаны от центра выбранного города',
-  mapFallbackActiveNote: 'Включена встроенная интерактивная схема станций',
+  geoFallbackCityNotice: 'Геолокация недоступна — выберите свой город, чтобы центрировать карту и рассчитать расстояния',
+  mapFallbackActiveNote: 'Резервная интерактивная карта (тайлы OpenStreetMap)',
+  mapFitUzbekistanBtn: 'Весь Узбекистан',
   carMatchOk: 'Подходит авто',
   carMatchNo: 'Нет топлива для авто',
   showcaseBackToApp: 'К заправке',
@@ -1665,6 +1723,64 @@ const RU: TranslationBundle = {
   operationStatusActive: 'В процессе',
   operationDateTimeLabel: 'Дата и время',
   operationMethodLabel: 'Способ оплаты',
+  livePriceBadge: 'Live',
+  priceUpdatedJustNow: 'Обновлено только что',
+  marketModeLabel: 'Рыночный режим',
+  marketModeStandard: 'Обычный режим',
+  marketModeWinterPeak: 'Зимний пик',
+  marketModeNightTariff: 'Ночной тариф',
+  marketModeDiscount: 'Снижение',
+  priceLockedForOrderNote: 'Цена зафиксирована при старте заправки',
+  creatorMarketPricingTitle: 'Живое ценообразование и сезонность',
+  creatorMarketPricingSub:
+    'Переключайте сезонный спрос или корректируйте базовые тарифы сети — цены сразу обновятся на карте, в карточках станций и на экране заправки (начатые заказы остаются по цене старта).',
+  creatorManualPriceAdjustLabel: 'Ручная корректировка базовых цен (сум)',
+  creatorAllFuelsShort: 'Все виды топлива',
+  creatorResetAdjustmentsBtn: 'Сбросить корректировки',
+  creatorMarketUpdatedMsg: 'Рыночный коэффициент и живые цены обновлены для всех водителей',
+  creatorBaseTariffHint: 'Базовый тариф',
+  creatorLiveTariffHint: 'Живая цена',
+  creatorSimTickBtn: 'Сдвинуть живую волну',
+  cityPickerTitle: 'Выберите ваш город',
+  cityPickerSubtitle:
+    'Браузер ограничил доступ к GPS. Выберите ваш город в Узбекистане, чтобы центрировать карту, рассчитать точные расстояния до АГНКС и настроить ИИ-помощника.',
+  cityPickerConfirmHint: 'Город сохранится на этом устройстве — вы сможете изменить его в любой момент.',
+  cityPickerDetectingIp: 'Определяем город по IP...',
+  cityPickerIpDetectedPrefix: 'Город определён по IP:',
+  cityPickerStationCountSuffix: 'АЗС',
+  cityPickerAllCitiesOption: 'Показать весь Узбекистан',
+  assistantActiveCityLabel: 'Выбранный город',
+  assistantAllCitiesLabel: 'Весь Узбекистан',
+  veltrixAiFloatingBtn: 'Veltrix AI',
+  veltrixAiFloatingSubtitle: 'Аналитика расходов, тарифы и маршруты',
+  aiChipTodaySpent: 'Сколько я потратил за сегодня?',
+  aiChipMonthStats: 'Статистика за месяц',
+  aiChipCheapestNearby: 'Где дешевле заправиться рядом?',
+  aiChipSafetyRules: 'Правила безопасности на АГТКШ',
+  aiActionShowMap: 'Показать на карте',
+  aiActionBuildRoute: 'Построить маршрут',
+  retryGpsBtn: 'Повторить запрос GPS',
+  pickMapPointBtn: 'Указать точку на карте',
+  pickMapPointActiveHint: 'Нажмите на любую точку карты, чтобы поставить старт',
+  gpsUnavailableNoFakeStatus: 'GPS заблокирован или недоступен — выберите город или точку на карте',
+  manualMapPointLabel: 'Точка на карте',
+  gpsSourceLiveLabel: 'Live GPS',
+  gpsSourceCityLabel: 'Выбранный город',
+  gpsSourceMapPointLabel: 'Точка на карте',
+  gpsErrorPermissionDenied: 'PERMISSION_DENIED — доступ к геолокации запрещён в браузере',
+  gpsErrorPositionUnavailable: 'POSITION_UNAVAILABLE — сигнал GPS временно недоступен',
+  gpsErrorTimeout: 'TIMEOUT — истекло время ожидания координат GPS (10 с)',
+  gpsErrorUnsupported: 'UNSUPPORTED — браузер не поддерживает геолокацию',
+  gpsStatusNoCoords: 'Координаты не получены',
+  gpsUpdatedAtTimeLabel: 'Время GPS',
+  routeFallbackHintLabel: 'Прямой расчёт маршрута от текущей точки. Нажмите «Google Maps» для пошаговой навигации.',
+  budgetQuickCalcLabel: 'Расчёт на бюджет',
+  stationHoursLabel: 'Режим работы',
+  searchPriorityExactBadge: 'Точное совпадение',
+  searchPrioritySimilarBadge: 'Похожий вариант',
+  searchPriorityFuelMatchBadge: 'Подходит по топливу',
+  searchMatchedResultsTitle: 'Подходящие и похожие станции',
+  filterFocusOnMapBtn: 'На карте',
 };
 
 const UZ: TranslationBundle = {
@@ -1958,7 +2074,7 @@ const UZ: TranslationBundle = {
   routeEtaLabel: "Yo'l vaqti",
   routeBuilding: "Marshrut tuzilmoqda...",
   refuelHereBtn: 'Shu yerda quyish',
-  openGoogleMapsBtn: 'Google Xaritada ochish',
+  openGoogleMapsBtn: "Google Maps'da marshrut",
   routeStepsTitle: "Yo'nalish ko'rsatmalari",
   findNearestOnMapBtn: 'Xaritada eng yaqinini topish',
   nearestStationRank: 'Eng yaqin',
@@ -1989,7 +2105,7 @@ const UZ: TranslationBundle = {
   locationGrantBtn: 'Joylashuvga ruxsat berish',
   locationGrantedBadge: 'Joylashuvga ruxsat berilgan',
   locationBlockedHint:
-    "Brauzerda joylashuvga ruxsat bloklangan. Sayt sozlamalaridan ruxsat bering yoki quyidan shaharni tanlang.",
+    "Brauzer yoki oldindan ko'rish sozlamalarida geolokatsiya bloklangan. GPS so'rovini takrorlang yoki xaritadan shahar / nuqta tanlang.",
   nearestStationsSectionTitle: 'Eng yaqin zapravkalar',
   nearestFromMyGps: 'Joylashuvingiz yaqinida',
   nearestInCityPrefix: 'Shahardagi eng yaqinlar',
@@ -2340,8 +2456,9 @@ const UZ: TranslationBundle = {
   queueLowLabel: 'Navbatsiz',
   queueMediumLabel: 'Oʻrtacha navbat',
   queueHighLabel: 'Katta navbat',
-  geoFallbackCityNotice: 'Geolokatsiya mavjud emas — masofalar tanlangan shahar markazidan hisoblandi',
-  mapFallbackActiveNote: 'Ichki interaktiv stansiyalar xaritasi faol',
+  geoFallbackCityNotice: "Geolokatsiya mavjud emas — xaritani markazlashtirish uchun shahringizni tanlang",
+  mapFallbackActiveNote: 'Zaxira interaktiv xarita (OpenStreetMap tayllari)',
+  mapFitUzbekistanBtn: "Butun O'zbekiston",
   carMatchOk: 'Avtoga mos',
   carMatchNo: 'Mos yoqilgʻi yoʻq',
   showcaseBackToApp: 'Zapravkaga qaytish',
@@ -2494,6 +2611,64 @@ const UZ: TranslationBundle = {
   operationStatusActive: 'Jarayonda',
   operationDateTimeLabel: 'Sana va vaqt',
   operationMethodLabel: "To'lov usuli",
+  livePriceBadge: 'Jonli',
+  priceUpdatedJustNow: 'Hozirgina yangilandi',
+  marketModeLabel: 'Bozor rejimi',
+  marketModeStandard: 'Oddiy rejim',
+  marketModeWinterPeak: "Qishki cho'qqi",
+  marketModeNightTariff: 'Tungi tarif',
+  marketModeDiscount: 'Pasayish',
+  priceLockedForOrderNote: "Narx quyish boshlanganda qulflandi",
+  creatorMarketPricingTitle: 'Jonli narxlar va mavsumiylik',
+  creatorMarketPricingSub:
+    "Mavsumiy talabni almashtiring yoki tarmoq bazaviy tariflarini sozlang — narxlar xarita, stansiyalar va quyish ekranida darhol yangilanadi (boshlangan buyurtmalar start narxida qoladi).",
+  creatorManualPriceAdjustLabel: "Bazaviy narxlarni qo'lda sozlash (so'm)",
+  creatorAllFuelsShort: "Barcha yoqilg'i turlari",
+  creatorResetAdjustmentsBtn: 'Tuzatishlarni tiklash',
+  creatorMarketUpdatedMsg: "Bozor koeffitsienti va jonli narxlar barcha haydovchilar uchun yangilandi",
+  creatorBaseTariffHint: 'Bazaviy tarif',
+  creatorLiveTariffHint: 'Jonli narx',
+  creatorSimTickBtn: "Jonli to'lqinni siljitish",
+  cityPickerTitle: 'Shahringizni tanlang',
+  cityPickerSubtitle:
+    "Brauzerda GPS ruxsati cheklangan. Xaritani markazlashtirish, AGTKSH masofalarini hisoblash va AI yordamchini sozlash uchun O'zbekiston shahrini tanlang.",
+  cityPickerConfirmHint: "Tanlangan shahar ushbu qurilmada saqlanadi — uni istalgan vaqtda o'zgartirishingiz mumkin.",
+  cityPickerDetectingIp: 'IP orqali shahar aniqlanmoqda...',
+  cityPickerIpDetectedPrefix: 'IP orqali aniqlangan shahar:',
+  cityPickerStationCountSuffix: 'shoxobcha',
+  cityPickerAllCitiesOption: "Butun O'zbekistonni ko'rsatish",
+  assistantActiveCityLabel: 'Tanlangan shahar',
+  assistantAllCitiesLabel: "Butun O'zbekiston",
+  veltrixAiFloatingBtn: 'Veltrix AI',
+  veltrixAiFloatingSubtitle: "Xarajatlar tahlili, tariflar va marshrutlar",
+  aiChipTodaySpent: 'Bugun qancha sarfladim?',
+  aiChipMonthStats: 'Bir oylik statistika',
+  aiChipCheapestNearby: 'Yaqinda qayerda arzonroq zapravka qilish mumkin?',
+  aiChipSafetyRules: 'AGTKShda xavfsizlik qoidalari',
+  aiActionShowMap: "Xaritada ko'rsatish",
+  aiActionBuildRoute: 'Marshrut tuzish',
+  retryGpsBtn: "GPS so'rovini takrorlash",
+  pickMapPointBtn: 'Xaritadan nuqta tanlash',
+  pickMapPointActiveHint: "Boshlang'ich nuqtani belgilash uchun xaritani bosing",
+  gpsUnavailableNoFakeStatus: 'GPS bloklangan yoki mavjud emas — shahar yoki nuqta tanlang',
+  manualMapPointLabel: 'Xaritadagi nuqta',
+  gpsSourceLiveLabel: 'Live GPS',
+  gpsSourceCityLabel: 'Tanlangan shahar',
+  gpsSourceMapPointLabel: 'Xaritadagi nuqta',
+  gpsErrorPermissionDenied: 'PERMISSION_DENIED — brauzerda geolokatsiyaga ruxsat rad etilgan',
+  gpsErrorPositionUnavailable: 'POSITION_UNAVAILABLE — GPS signali vaqtincha mavjud emas',
+  gpsErrorTimeout: 'TIMEOUT — GPS koordinatalarini kutish vaqti tugadi (10 s)',
+  gpsErrorUnsupported: 'UNSUPPORTED — brauzer geolokatsiyani qo‘llab-quvvatlamaydi',
+  gpsStatusNoCoords: 'Koordinatalar olinmadi',
+  gpsUpdatedAtTimeLabel: 'GPS vaqti',
+  routeFallbackHintLabel: 'Joriy nuqtadan to‘g‘ridan-to‘g‘ri masofa. Yo‘l navigatsiyasi uchun «Google Maps»ni oching.',
+  budgetQuickCalcLabel: 'Byudjet hisobi',
+  stationHoursLabel: 'Ish vaqti',
+  searchPriorityExactBadge: 'Aniq moslik',
+  searchPrioritySimilarBadge: 'O‘xshash variant',
+  searchPriorityFuelMatchBadge: 'Yoqilg‘i mos',
+  searchMatchedResultsTitle: 'Mos va o‘xshash shoxobchalar',
+  filterFocusOnMapBtn: 'Xaritada',
 };
 
 const EN: TranslationBundle = {
@@ -2788,7 +2963,7 @@ const EN: TranslationBundle = {
   routeEtaLabel: 'Drive time',
   routeBuilding: 'Calculating driving route...',
   refuelHereBtn: 'Refuel here',
-  openGoogleMapsBtn: 'Open in Google Maps',
+  openGoogleMapsBtn: 'Route in Google Maps',
   routeStepsTitle: 'Turn-by-turn steps',
   findNearestOnMapBtn: 'Find nearest on map',
   nearestStationRank: 'Nearest',
@@ -2819,7 +2994,7 @@ const EN: TranslationBundle = {
   locationGrantBtn: 'Allow location access',
   locationGrantedBadge: 'Location access granted',
   locationBlockedHint:
-    'Location access is blocked by browser settings. Enable it or select a city below.',
+    'Location access is blocked in browser or preview settings. Retry GPS request or choose a city/point on the map.',
   nearestStationsSectionTitle: 'Nearest gas stations',
   nearestFromMyGps: 'Near your live location',
   nearestInCityPrefix: 'Nearest in',
@@ -3170,8 +3345,9 @@ const EN: TranslationBundle = {
   queueLowLabel: 'No queue',
   queueMediumLabel: 'Moderate queue',
   queueHighLabel: 'Long queue',
-  geoFallbackCityNotice: 'Location unavailable — distances calculated from the selected city center',
-  mapFallbackActiveNote: 'Built-in interactive station map active',
+  geoFallbackCityNotice: 'Location unavailable — choose your city to center the map and calculate distances',
+  mapFallbackActiveNote: 'Fallback interactive map (OpenStreetMap tiles)',
+  mapFitUzbekistanBtn: 'All Uzbekistan',
   carMatchOk: 'Fits vehicle',
   carMatchNo: 'No matching fuel',
   showcaseBackToApp: 'Back to fueling',
@@ -3324,6 +3500,64 @@ const EN: TranslationBundle = {
   operationStatusActive: 'In progress',
   operationDateTimeLabel: 'Date & time',
   operationMethodLabel: 'Payment method',
+  livePriceBadge: 'Live',
+  priceUpdatedJustNow: 'Updated just now',
+  marketModeLabel: 'Market mode',
+  marketModeStandard: 'Standard mode',
+  marketModeWinterPeak: 'Winter peak',
+  marketModeNightTariff: 'Night tariff',
+  marketModeDiscount: 'Price drop',
+  priceLockedForOrderNote: 'Price locked at fueling start',
+  creatorMarketPricingTitle: 'Live pricing & seasonality',
+  creatorMarketPricingSub:
+    'Switch seasonal demand or adjust base network tariffs — prices update immediately across the map, station cards, and fueling screen (active sessions stay locked at start price).',
+  creatorManualPriceAdjustLabel: 'Manual base price adjustment (UZS)',
+  creatorAllFuelsShort: 'All fuels',
+  creatorResetAdjustmentsBtn: 'Reset adjustments',
+  creatorMarketUpdatedMsg: 'Market mode and live fuel prices updated for all drivers',
+  creatorBaseTariffHint: 'Base tariff',
+  creatorLiveTariffHint: 'Live price',
+  creatorSimTickBtn: 'Advance live tick',
+  cityPickerTitle: 'Choose your city',
+  cityPickerSubtitle:
+    'Browser GPS is unavailable or blocked. Select your city in Uzbekistan to center the map, compute exact station distances, and sync the AI assistant.',
+  cityPickerConfirmHint: 'Your city choice is saved on this device and can be changed anytime.',
+  cityPickerDetectingIp: 'Detecting city via IP...',
+  cityPickerIpDetectedPrefix: 'City detected by IP:',
+  cityPickerStationCountSuffix: 'stations',
+  cityPickerAllCitiesOption: 'Show all of Uzbekistan',
+  assistantActiveCityLabel: 'Active city',
+  assistantAllCitiesLabel: 'All of Uzbekistan',
+  veltrixAiFloatingBtn: 'Veltrix AI',
+  veltrixAiFloatingSubtitle: 'Spending analytics, live tariffs & routes',
+  aiChipTodaySpent: 'How much did I spend today?',
+  aiChipMonthStats: 'Monthly statistics',
+  aiChipCheapestNearby: 'Where is it cheaper to refuel nearby?',
+  aiChipSafetyRules: 'CNG station safety rules',
+  aiActionShowMap: 'Show on map',
+  aiActionBuildRoute: 'Build route',
+  retryGpsBtn: 'Retry GPS request',
+  pickMapPointBtn: 'Pick point on map',
+  pickMapPointActiveHint: 'Tap anywhere on the map to set your starting point',
+  gpsUnavailableNoFakeStatus: 'GPS blocked or unavailable — choose a city or pick on map',
+  manualMapPointLabel: 'Map point',
+  gpsSourceLiveLabel: 'Live GPS',
+  gpsSourceCityLabel: 'Selected city',
+  gpsSourceMapPointLabel: 'Map point',
+  gpsErrorPermissionDenied: 'PERMISSION_DENIED — geolocation access denied in browser',
+  gpsErrorPositionUnavailable: 'POSITION_UNAVAILABLE — GPS signal temporarily unavailable',
+  gpsErrorTimeout: 'TIMEOUT — GPS coordinate request timed out (10s)',
+  gpsErrorUnsupported: 'UNSUPPORTED — browser does not support geolocation',
+  gpsStatusNoCoords: 'Coordinates not received',
+  gpsUpdatedAtTimeLabel: 'GPS time',
+  routeFallbackHintLabel: 'Direct estimate from active origin. Open Google Maps for turn-by-turn navigation.',
+  budgetQuickCalcLabel: 'Budget calc',
+  stationHoursLabel: 'Hours',
+  searchPriorityExactBadge: 'Exact match',
+  searchPrioritySimilarBadge: 'Similar match',
+  searchPriorityFuelMatchBadge: 'Fuel compatible',
+  searchMatchedResultsTitle: 'Matching & similar stations',
+  filterFocusOnMapBtn: 'On map',
 };
 
 const KK: TranslationBundle = {
@@ -3617,7 +3851,7 @@ const KK: TranslationBundle = {
   routeEtaLabel: 'Жол уақыты',
   routeBuilding: 'Бағыт салынуда...',
   refuelHereBtn: 'Осы жерде құю',
-  openGoogleMapsBtn: 'Google Картада ашу',
+  openGoogleMapsBtn: 'Google Maps бағыты',
   routeStepsTitle: 'Бағыт нұсқаулары',
   findNearestOnMapBtn: 'Картадан ең жақынын табу',
   nearestStationRank: 'Ең жақын',
@@ -3648,7 +3882,7 @@ const KK: TranslationBundle = {
   locationGrantBtn: 'Геолокацияға рұқсат беру',
   locationGrantedBadge: 'Геолокация рұқсат етілген',
   locationBlockedHint:
-    'Браузерде геолокация бұғатталған. Сайт баптауларынан рұқсат беріңіз немесе қаланы таңдаңыз.',
+    'Браузер немесе алдын ала қарау баптауларында геолокация бұғатталған. GPS сұрауын қайталаңыз немесе картадан қала/нүкте таңдаңыз.',
   nearestStationsSectionTitle: 'Ең жақын бекеттер',
   nearestFromMyGps: 'Сіздің орналасуыңызға жақын',
   nearestInCityPrefix: 'Қаладағы ең жақындары',
@@ -3999,8 +4233,9 @@ const KK: TranslationBundle = {
   queueLowLabel: 'Кезексіз',
   queueMediumLabel: 'Орташа кезек',
   queueHighLabel: 'Ұзын кезек',
-  geoFallbackCityNotice: 'Геолокация қолжетімсіз — қашықтық таңдалған қала орталығынан есептелді',
-  mapFallbackActiveNote: 'Кіріктірілген интерактивті бекет картасы белсенді',
+  geoFallbackCityNotice: 'Геолокация қолжетімсіз — картаны орталықтандыру үшін қалаңызды таңдаңыз',
+  mapFallbackActiveNote: 'Резервті интерактивті карта (OpenStreetMap тайлдары)',
+  mapFitUzbekistanBtn: 'Бүкіл Өзбекстан',
   carMatchOk: 'Көлікке сай',
   carMatchNo: 'Сәйкес отын жоқ',
   showcaseBackToApp: 'Құюға оралу',
@@ -4153,6 +4388,64 @@ const KK: TranslationBundle = {
   operationStatusActive: 'Орындалуда',
   operationDateTimeLabel: 'Күні мен уақыты',
   operationMethodLabel: 'Төлем тәсілі',
+  livePriceBadge: 'Live',
+  priceUpdatedJustNow: 'Жаңа ғана жаңартылды',
+  marketModeLabel: 'Нарық режимі',
+  marketModeStandard: 'Қалыпты режим',
+  marketModeWinterPeak: 'Қысқы шарықтау',
+  marketModeNightTariff: 'Түнгі тариф',
+  marketModeDiscount: 'Төмендеу',
+  priceLockedForOrderNote: 'Баға құю басталғанда бекітілді',
+  creatorMarketPricingTitle: 'Тірі баға және маусымдық',
+  creatorMarketPricingSub:
+    'Маусымдық сұранысты ауыстырыңыз немесе желінің базалық тарифтерін түзетіңіз — бағалар картада, станцияларда және құю экранында бірден жаңарады (басталған тапсырыстар бастапқы бағада қалады).',
+  creatorManualPriceAdjustLabel: 'Базалық бағаны қолмен түзету (сум)',
+  creatorAllFuelsShort: 'Барлық отын түрлері',
+  creatorResetAdjustmentsBtn: 'Түзетулерді қалпына келтіру',
+  creatorMarketUpdatedMsg: 'Нарық коэффициенті мен тірі бағалар барлық жүргізушілер үшін жаңартылды',
+  creatorBaseTariffHint: 'Базалық тариф',
+  creatorLiveTariffHint: 'Тірі баға',
+  creatorSimTickBtn: 'Тірі толқынды жылжыту',
+  cityPickerTitle: 'Қалаңызды таңдаңыз',
+  cityPickerSubtitle:
+    'Браузерде GPS шектелген. Картаны орталықтандыру, бекеттерге дейінгі қашықтықты есептеу және ЖИ көмекшісін баптау үшін қаланы таңдаңыз.',
+  cityPickerConfirmHint: 'Таңдалған қала осы құрылғыда сақталады — кез келген уақытта өзгерте аласыз.',
+  cityPickerDetectingIp: 'IP арқылы қала анықталуда...',
+  cityPickerIpDetectedPrefix: 'IP арқылы анықталған қала:',
+  cityPickerStationCountSuffix: 'бекет',
+  cityPickerAllCitiesOption: 'Бүкіл Өзбекстанды көрсету',
+  assistantActiveCityLabel: 'Таңдалған қала',
+  assistantAllCitiesLabel: 'Бүкіл Өзбекстан',
+  veltrixAiFloatingBtn: 'Veltrix AI',
+  veltrixAiFloatingSubtitle: 'Шығындар талдауы, тарифтер және маршруттар',
+  aiChipTodaySpent: 'Бүгін қанша жұмсадым?',
+  aiChipMonthStats: 'Бір айлық статистика',
+  aiChipCheapestNearby: 'Жақын маңда қай жерде арзанырақ құюға болады?',
+  aiChipSafetyRules: 'АГТКШ-дағы қауіпсіздік ережелері',
+  aiActionShowMap: 'Картада көрсету',
+  aiActionBuildRoute: 'Маршрут құру',
+  retryGpsBtn: 'GPS сұрауын қайталау',
+  pickMapPointBtn: 'Картадан нүкте таңдау',
+  pickMapPointActiveHint: 'Бастапқы нүктені қою үшін картаны басыңыз',
+  gpsUnavailableNoFakeStatus: 'GPS бұғатталған немесе қолжетімсіз — қала не нүкте таңдаңыз',
+  manualMapPointLabel: 'Картадағы нүкте',
+  gpsSourceLiveLabel: 'Live GPS',
+  gpsSourceCityLabel: 'Таңдалған қала',
+  gpsSourceMapPointLabel: 'Картадағы нүкте',
+  gpsErrorPermissionDenied: 'PERMISSION_DENIED — браузерде геолокацияға рұқсат берілмеді',
+  gpsErrorPositionUnavailable: 'POSITION_UNAVAILABLE — GPS сигналы уақытша қолжетімсіз',
+  gpsErrorTimeout: 'TIMEOUT — GPS координаттарын күту уақыты аяқталды (10 с)',
+  gpsErrorUnsupported: 'UNSUPPORTED — браузер геолокацияны қолдамайды',
+  gpsStatusNoCoords: 'Координаттар алынбады',
+  gpsUpdatedAtTimeLabel: 'GPS уақыты',
+  routeFallbackHintLabel: 'Ағымдағы нүктеден тікелей есептеу. Бағыт бойынша навигация үшін «Google Maps» ашыңыз.',
+  budgetQuickCalcLabel: 'Бюджетке есеп',
+  stationHoursLabel: 'Жұмыс уақыты',
+  searchPriorityExactBadge: 'Дәл сәйкестік',
+  searchPrioritySimilarBadge: 'Ұқсас нұсқа',
+  searchPriorityFuelMatchBadge: 'Отын сәйкес',
+  searchMatchedResultsTitle: 'Сәйкес және ұқсас станциялар',
+  filterFocusOnMapBtn: 'Картада',
 };
 
 const TR: TranslationBundle = {
@@ -4446,7 +4739,7 @@ const TR: TranslationBundle = {
   routeEtaLabel: 'Sürüş süresi',
   routeBuilding: 'Rota hesaplanıyor...',
   refuelHereBtn: 'Burada dolum yap',
-  openGoogleMapsBtn: "Google Haritalar'da aç",
+  openGoogleMapsBtn: "Google Maps'te rota",
   routeStepsTitle: 'Adım adım yönlendirme',
   findNearestOnMapBtn: 'Haritada en yakını bul',
   nearestStationRank: 'En yakın',
@@ -4477,7 +4770,7 @@ const TR: TranslationBundle = {
   locationGrantBtn: 'Konum erişimine izin ver',
   locationGrantedBadge: 'Konum erişimi aktif',
   locationBlockedHint:
-    'Tarayıcı ayarlarında konum erişimi engellendi. İzin verin veya aşağıdan şehir seçin.',
+    'Tarayıcı veya önizleme ayarlarında konum erişimi engellendi. GPS isteğini yineleyin veya haritadan şehir/nokta seçin.',
   nearestStationsSectionTitle: 'En yakın istasyonlar',
   nearestFromMyGps: 'Konumunuza en yakın',
   nearestInCityPrefix: 'Şehirdeki en yakınlar',
@@ -4828,8 +5121,9 @@ const TR: TranslationBundle = {
   queueLowLabel: 'Sıra yok',
   queueMediumLabel: 'Orta sıra',
   queueHighLabel: 'Uzun sıra',
-  geoFallbackCityNotice: 'Konum kullanılamıyor — mesafeler seçili şehir merkezinden hesaplandı',
-  mapFallbackActiveNote: 'Dahili etkileşimli istasyon haritası etkin',
+  geoFallbackCityNotice: 'Konum kullanılamıyor — haritayı merkezlemek için şehrinizi seçin',
+  mapFallbackActiveNote: 'Yedek etkileşimli harita (OpenStreetMap döşemeleri)',
+  mapFitUzbekistanBtn: 'Tüm Özbekistan',
   carMatchOk: 'Araca uygun',
   carMatchNo: 'Uygun yakıt yok',
   showcaseBackToApp: 'Doluma dön',
@@ -4982,6 +5276,64 @@ const TR: TranslationBundle = {
   operationStatusActive: 'İşlemde',
   operationDateTimeLabel: 'Tarih ve saat',
   operationMethodLabel: 'Ödeme yöntemi',
+  livePriceBadge: 'Canlı',
+  priceUpdatedJustNow: 'Az önce güncellendi',
+  marketModeLabel: 'Piyasa modu',
+  marketModeStandard: 'Standart mod',
+  marketModeWinterPeak: 'Kış zirvesi',
+  marketModeNightTariff: 'Gece tarifesi',
+  marketModeDiscount: 'Fiyat düşüşü',
+  priceLockedForOrderNote: 'Fiyat dolum başlangıcında sabitlendi',
+  creatorMarketPricingTitle: 'Canlı fiyatlandırma ve mevsimsellik',
+  creatorMarketPricingSub:
+    'Mevsimsel talebi değiştirin veya ağ baz tarifelerini ayarlayın — fiyatlar harita, istasyon kartları ve dolum ekranında anında güncellenir (başlatılan siparişler başlangıç fiyatında sabit kalır).',
+  creatorManualPriceAdjustLabel: 'Baz fiyatların manuel ayarı (som)',
+  creatorAllFuelsShort: 'Tüm yakıtlar',
+  creatorResetAdjustmentsBtn: 'Ayarları sıfırla',
+  creatorMarketUpdatedMsg: 'Piyasa katsayısı ve canlı yakıt fiyatları tüm sürücüler için güncellendi',
+  creatorBaseTariffHint: 'Baz tarife',
+  creatorLiveTariffHint: 'Canlı fiyat',
+  creatorSimTickBtn: 'Canlı dalgayı ilerlet',
+  cityPickerTitle: 'Şehrinizi seçin',
+  cityPickerSubtitle:
+    'Tarayıcı GPS erişimi kapalı. Haritayı merkezlemek, istasyon mesafelerini hesaplamak ve yapay zeka asistanını senkronize etmek için Özbekistan şehrinizi seçin.',
+  cityPickerConfirmHint: 'Şehir seçiminiz bu cihazda kaydedilir — istediğiniz zaman değiştirebilirsiniz.',
+  cityPickerDetectingIp: 'IP üzerinden şehir tespit ediliyor...',
+  cityPickerIpDetectedPrefix: 'IP ile tespit edilen şehir:',
+  cityPickerStationCountSuffix: 'istasyon',
+  cityPickerAllCitiesOption: 'Tüm Özbekistanı göster',
+  assistantActiveCityLabel: 'Seçili şehir',
+  assistantAllCitiesLabel: 'Tüm Özbekistan',
+  veltrixAiFloatingBtn: 'Veltrix AI',
+  veltrixAiFloatingSubtitle: 'Harcama analizi, canlı tarifeler ve rotalar',
+  aiChipTodaySpent: 'Bugün ne kadar harcadım?',
+  aiChipMonthStats: 'Aylık istatistik',
+  aiChipCheapestNearby: 'Yakında nerede daha ucuza dolum yapabilirim?',
+  aiChipSafetyRules: 'CNG istasyonu güvenlik kuralları',
+  aiActionShowMap: 'Haritada göster',
+  aiActionBuildRoute: 'Rota oluştur',
+  retryGpsBtn: 'GPS isteğini yinele',
+  pickMapPointBtn: 'Haritadan nokta seç',
+  pickMapPointActiveHint: 'Başlangıç noktasını belirlemek için haritaya dokunun',
+  gpsUnavailableNoFakeStatus: 'GPS engellendi veya kullanılamıyor — şehir ya da nokta seçin',
+  manualMapPointLabel: 'Harita noktası',
+  gpsSourceLiveLabel: 'Live GPS',
+  gpsSourceCityLabel: 'Seçilen şehir',
+  gpsSourceMapPointLabel: 'Harita noktası',
+  gpsErrorPermissionDenied: 'PERMISSION_DENIED — tarayıcıda konum izni reddedildi',
+  gpsErrorPositionUnavailable: 'POSITION_UNAVAILABLE — GPS sinyali geçici olarak kullanılamıyor',
+  gpsErrorTimeout: 'TIMEOUT — GPS koordinat isteği zaman aşımına uğradı (10 sn)',
+  gpsErrorUnsupported: 'UNSUPPORTED — tarayıcı konum servisini desteklemiyor',
+  gpsStatusNoCoords: 'Koordinat alınamadı',
+  gpsUpdatedAtTimeLabel: 'GPS saati',
+  routeFallbackHintLabel: 'Aktif noktadan doğrudan hesaplama. Adım adım yol tarifi için «Google Maps»i açın.',
+  budgetQuickCalcLabel: 'Bütçe hesabı',
+  stationHoursLabel: 'Çalışma saatleri',
+  searchPriorityExactBadge: 'Tam eşleşme',
+  searchPrioritySimilarBadge: 'Benzer seçenek',
+  searchPriorityFuelMatchBadge: 'Yakıt uyumlu',
+  searchMatchedResultsTitle: 'Uygun ve benzer istasyonlar',
+  filterFocusOnMapBtn: 'Haritada',
 };
 
 export const TRANSLATIONS: Record<AppLanguage, TranslationBundle> = {
@@ -5100,6 +5452,34 @@ const STATION_NAME_TRANSLATIONS: Record<string, Record<AppLanguage, string>> = {
     kk: 'Veltrix Ферғана Сақина',
     tr: 'Veltrix Fergana Çevre',
   },
+  'st-fergana-center': {
+    ru: 'Veltrix Фергана Центр',
+    uz: "Veltrix Farg'ona Markaz",
+    en: 'Veltrix Fergana Center',
+    kk: 'Veltrix Ферғана Орталық',
+    tr: 'Veltrix Fergana Merkez',
+  },
+  'st-fergana-kirgili': {
+    ru: 'Veltrix Фергана Киргили',
+    uz: "Veltrix Farg'ona Qirguli",
+    en: 'Veltrix Fergana Kirgili',
+    kk: 'Veltrix Ферғана Қырғилі',
+    tr: 'Veltrix Fergana Kirgili',
+  },
+  'st-fergana-vodil': {
+    ru: 'Veltrix Фергана Водил йўли',
+    uz: "Veltrix Farg'ona Vodil yo'li",
+    en: 'Veltrix Fergana Vodil Road',
+    kk: 'Veltrix Ферғана Водил жолы',
+    tr: 'Veltrix Fergana Vodil Yolu',
+  },
+  'st-fergana-margilan': {
+    ru: 'Veltrix Маргилан Трасса',
+    uz: "Veltrix Marg'ilon Trassa",
+    en: 'Veltrix Margilan Highway',
+    kk: 'Veltrix Марғұлан Трасса',
+    tr: 'Veltrix Margilan Otoyolu',
+  },
 };
 
 const STATION_ADDRESS_TRANSLATIONS: Record<string, Record<AppLanguage, string>> = {
@@ -5144,6 +5524,34 @@ const STATION_ADDRESS_TRANSLATIONS: Record<string, Record<AppLanguage, string>> 
     en: '12 Small Ring Road, Fergana',
     kk: 'Кіші айналма жолы, 12, Ферғана',
     tr: 'Küçük Çevre Yolu No: 12, Fergana',
+  },
+  'st-fergana-center': {
+    ru: 'ул. Аль-Фергани, 28, Фергана',
+    uz: "Al-Farg'oniy ko'chasi, 28, Farg'ona",
+    en: '28 Al-Fergani St., Fergana',
+    kk: 'Әл-Ферғани к-сі, 28, Ферғана',
+    tr: 'El-Fergani Cad. No: 28, Fergana',
+  },
+  'st-fergana-kirgili': {
+    ru: 'ул. Маргиланская, 45, Киргили, Фергана',
+    uz: "Marg'ilon ko'chasi, 45, Qirguli, Farg'ona",
+    en: '45 Margilan St., Kirgili, Fergana',
+    kk: 'Марғұлан к-сі, 45, Қырғилі, Ферғана',
+    tr: 'Margilan Cad. No: 45, Kirgili, Fergana',
+  },
+  'st-fergana-vodil': {
+    ru: 'Водильское шоссе, 18, Фергана',
+    uz: "Vodil shossesi, 18, Farg'ona",
+    en: '18 Vodil Highway, Fergana',
+    kk: 'Водил тас жолы, 18, Ферғана',
+    tr: 'Vodil Karayolu No: 18, Fergana',
+  },
+  'st-fergana-margilan': {
+    ru: 'Трасса Фергана–Маргилан, 88, Маргилан',
+    uz: "Farg'ona–Marg'ilon trassasi, 88, Marg'ilon",
+    en: '88 Fergana–Margilan Hwy, Margilan',
+    kk: 'Ферғана–Марғұлан тас жолы, 88, Марғұлан',
+    tr: 'Fergana–Margilan Yolu No: 88, Margilan',
   },
 };
 
@@ -5204,6 +5612,34 @@ const ATTENDANT_NAME_TRANSLATIONS: Record<string, Record<AppLanguage, string>> =
     kk: 'Исломжон Юлдашев',
     tr: 'İslamcan Yoldaşev',
   },
+  'att-9': {
+    ru: 'Абдуллох Каримов',
+    uz: 'Abdulloh Karimov',
+    en: 'Abdulloh Karimov',
+    kk: 'Абдуллох Кәрімов',
+    tr: 'Abdullah Kerimov',
+  },
+  'att-10': {
+    ru: 'Дониёрбек Тошматов',
+    uz: 'Doniyorbek Toshmatov',
+    en: 'Doniyorbek Toshmatov',
+    kk: 'Дәниярбек Ташматов',
+    tr: 'Daniyarbek Taşmatov',
+  },
+  'att-11': {
+    ru: 'Санжарбек Ортиков',
+    uz: 'Sanjarbek Ortiqov',
+    en: 'Sanjarbek Ortikov',
+    kk: 'Санжарбек Ортиқов',
+    tr: 'Sancarbek Artıkov',
+  },
+  'att-12': {
+    ru: 'Бекзод Мамадалиев',
+    uz: 'Bekzod Mamadaliyev',
+    en: 'Bekzod Mamadaliev',
+    kk: 'Бекзод Мамадалиев',
+    tr: 'Bekzod Mamadaliyev',
+  },
 };
 
 const SHIFT_BADGE_TRANSLATIONS: Record<string, Record<AppLanguage, string>> = {
@@ -5262,6 +5698,34 @@ const SHIFT_BADGE_TRANSLATIONS: Record<string, Record<AppLanguage, string>> = {
     en: 'Shift A · CNG Operator',
     kk: 'А ауысымы · АГТКС операторы',
     tr: 'A Vardiyası · CNG Operatörü',
+  },
+  'att-9': {
+    ru: 'Смена А · Оператор АГНКС',
+    uz: 'A smena · AGTKSH operatori',
+    en: 'Shift A · CNG Operator',
+    kk: 'А ауысымы · АГТКС операторы',
+    tr: 'A Vardiyası · CNG Operatörü',
+  },
+  'att-10': {
+    ru: 'Смена Б · Оператор газа',
+    uz: 'B smena · Gaz operatori',
+    en: 'Shift B · Gas Operator',
+    kk: 'Б ауысымы · Газ операторы',
+    tr: 'B Vardiyası · Gaz Operatörü',
+  },
+  'att-11': {
+    ru: 'Смена А · Старший оператор',
+    uz: 'A smena · Katta operator',
+    en: 'Shift A · Senior Operator',
+    kk: 'А ауысымы · Аға оператор',
+    tr: 'A Vardiyası · Kıdemli Operatör',
+  },
+  'att-12': {
+    ru: 'Смена В · Трассовый пост',
+    uz: 'V smena · Trassa posti',
+    en: 'Shift C · Highway Post',
+    kk: 'В ауысымы · Трасса бекеті',
+    tr: 'C Vardiyası · Otoyol İstasyonu',
   },
 };
 

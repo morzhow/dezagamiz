@@ -74,6 +74,12 @@ export type GeoPermissionState =
   | 'denied'
   | 'unsupported';
 
+export type GpsErrorCode =
+  | 'PERMISSION_DENIED'
+  | 'POSITION_UNAVAILABLE'
+  | 'TIMEOUT'
+  | 'UNSUPPORTED';
+
 export interface LinkedCard {
   id: string;
   network: CardNetwork;
@@ -173,6 +179,27 @@ export interface UnifiedOperationItem {
   transaction?: PersonalCardTransaction;
 }
 
+export type MarketPricingMode =
+  | 'standard'
+  | 'winter_peak'
+  | 'night_tariff'
+  | 'discount';
+
+export interface FuelPriceSnapshot {
+  price: number;
+  basePrice: number;
+  deltaUzs: number;
+  deltaPct: number;
+  trend: 'up' | 'down' | 'flat';
+}
+
+export interface MarketPricingState {
+  mode: MarketPricingMode;
+  adjustments: Partial<Record<FuelCode, number>>;
+  tickOffset?: number;
+  updatedAt: string;
+}
+
 export interface FuelStation {
   id: string;
   name: string;
@@ -190,9 +217,22 @@ export interface FuelStation {
   estimatedWaitMinutes?: number;
   disabledFuels?: FuelCode[];
   prices: Partial<Record<FuelCode, number>>;
+  basePrices?: Partial<Record<FuelCode, number>>;
+  priceSnapshots?: Partial<Record<FuelCode, FuelPriceSnapshot>>;
   bays: StationBay[];
   attendants: AttendantInfo[];
 }
+
+export type StationSearchMatchTier = 'exact' | 'similar';
+
+export type StationSearchMatchReason =
+  | 'exact_name'
+  | 'exact_city'
+  | 'exact_address'
+  | 'exact_fuel'
+  | 'similar_city'
+  | 'similar_fuel'
+  | 'similar_text';
 
 export interface RankedStation extends FuelStation {
   straightDistanceKm: number | null;
@@ -201,6 +241,9 @@ export interface RankedStation extends FuelStation {
   freeBaysForFuel: number;
   bestScore?: number;
   vehicleCompatible?: boolean;
+  searchMatchTier?: StationSearchMatchTier;
+  searchMatchReason?: StationSearchMatchReason;
+  searchMatchScore?: number;
 }
 
 export interface FuelOrder {
@@ -229,6 +272,8 @@ export interface FuelOrder {
   stage: OrderStage;
   etaSeconds: number;
   rating?: number;
+  marketModeAtOrder?: MarketPricingMode;
+  priceLockedAt?: string;
   createdAt: string;
   updatedAt: string;
   completedAt?: string;
@@ -288,6 +333,7 @@ export interface CreatorOverview {
   orders: FuelOrder[];
   stations: FuelStation[];
   events?: CreatorDemoEvent[];
+  marketPricing?: MarketPricingState;
 }
 
 export type MelodySynthPreset =
@@ -334,6 +380,10 @@ export type AssistantAction =
       stationName?: string;
       fuelCode?: FuelCode;
       navigateTo?: 'fuel' | 'stations';
+      actionKind?: 'map' | 'route';
+      label?: string;
+      lat?: number;
+      lng?: number;
     }
   | {
       type: 'navigate';

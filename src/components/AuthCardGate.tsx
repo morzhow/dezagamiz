@@ -420,49 +420,61 @@ export function AuthCardGate({
 
       <main className="mx-auto grid max-w-7xl grid-cols-1 items-stretch gap-8 px-4 py-6 sm:px-8 lg:grid-cols-12 lg:py-10">
         {/* Left column: Clean modern architectural showcase */}
-        <section className="dz-section-enter flex flex-col justify-between overflow-hidden rounded-2xl border border-[#27272A] bg-[#18181B] text-white lg:col-span-6">
+        <section
+          data-testid="gate-steps-showcase"
+          className="dz-section-enter flex flex-col justify-between overflow-hidden rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] text-[var(--dz-ink)] shadow-[var(--dz-shadow-card)] lg:col-span-6"
+        >
           <div className="p-6 sm:p-8 lg:p-10">
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#60A5FA]">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[var(--dz-primary)] dark:text-[#60A5FA]">
               {t.heroEyebrow}
             </p>
-            <h1 className="mt-3 text-3xl font-bold leading-tight text-white sm:text-4xl">
+            <h1 className="mt-3 text-3xl font-bold leading-tight text-[var(--dz-ink)] sm:text-4xl">
               {t.heroTitle}
             </h1>
-            <p className="mt-4 max-w-xl text-base leading-relaxed text-zinc-300">
+            <p className="mt-4 max-w-xl text-base leading-relaxed text-[var(--dz-ink-secondary)]">
               {t.heroSubtitle}
             </p>
 
             <div className="mt-8 grid grid-cols-1 gap-3.5 sm:grid-cols-3">
-              <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-4">
-                <div className="font-mono-tabular text-xs font-semibold text-[#60A5FA]">
+              <div
+                data-testid="landing-step-card-1"
+                className="rounded-xl border border-[var(--dz-border)] bg-[var(--dz-bg)] dark:bg-[#202024] p-4 transition-colors"
+              >
+                <div className="font-mono-tabular text-xs font-semibold text-[var(--dz-primary)] dark:text-[#60A5FA]">
                   {t.step1Label}
                 </div>
-                <div className="mt-1.5 text-sm font-semibold text-white">
+                <div className="mt-1.5 text-sm font-semibold text-[var(--dz-ink)]">
                   {t.step1Title}
                 </div>
-                <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+                <p className="mt-1 text-xs leading-relaxed text-[var(--dz-ink-secondary)]">
                   {t.step1Desc}
                 </p>
               </div>
-              <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-4">
-                <div className="font-mono-tabular text-xs font-semibold text-[#60A5FA]">
+              <div
+                data-testid="landing-step-card-2"
+                className="rounded-xl border border-[var(--dz-border)] bg-[var(--dz-bg)] dark:bg-[#202024] p-4 transition-colors"
+              >
+                <div className="font-mono-tabular text-xs font-semibold text-[var(--dz-primary)] dark:text-[#60A5FA]">
                   {t.step2Label}
                 </div>
-                <div className="mt-1.5 text-sm font-semibold text-white">
+                <div className="mt-1.5 text-sm font-semibold text-[var(--dz-ink)]">
                   {t.step2Title}
                 </div>
-                <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+                <p className="mt-1 text-xs leading-relaxed text-[var(--dz-ink-secondary)]">
                   {t.step2Desc}
                 </p>
               </div>
-              <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-4">
-                <div className="font-mono-tabular text-xs font-semibold text-[#60A5FA]">
+              <div
+                data-testid="landing-step-card-3"
+                className="rounded-xl border border-[var(--dz-border)] bg-[var(--dz-bg)] dark:bg-[#202024] p-4 transition-colors"
+              >
+                <div className="font-mono-tabular text-xs font-semibold text-[var(--dz-primary)] dark:text-[#60A5FA]">
                   {t.step3Label}
                 </div>
-                <div className="mt-1.5 text-sm font-semibold text-white">
+                <div className="mt-1.5 text-sm font-semibold text-[var(--dz-ink)]">
                   {t.step3Title}
                 </div>
-                <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+                <p className="mt-1 text-xs leading-relaxed text-[var(--dz-ink-secondary)]">
                   {t.step3Desc}
                 </p>
               </div>
@@ -471,18 +483,18 @@ export function AuthCardGate({
             {/* Fuel safety distinction badges: Methane (exit car) vs Propane/Petrol (stay in cabin) */}
             <div
               data-testid="landing-safety-badges"
-              className="mt-6 space-y-2.5 rounded-xl border border-zinc-800 bg-zinc-900/70 p-4 text-xs leading-relaxed"
+              className="mt-6 space-y-2.5 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-bg)] dark:bg-[#202024] p-4 text-xs leading-relaxed"
             >
-              <div className="flex items-start gap-2.5 font-semibold text-amber-300">
+              <div className="flex items-start gap-2.5 font-semibold text-[#B45309] dark:text-amber-300">
                 <AlertTriangle
-                  className="mt-0.5 h-4 w-4 shrink-0 text-amber-400"
+                  className="mt-0.5 h-4 w-4 shrink-0 text-[#D97706] dark:text-amber-400"
                   aria-hidden="true"
                 />
                 <span>{t.heroSafetyMetanBadge}</span>
               </div>
-              <div className="flex items-start gap-2.5 border-t border-zinc-800 pt-2.5 text-emerald-300">
+              <div className="flex items-start gap-2.5 border-t border-[var(--dz-border)] pt-2.5 font-medium text-[#15803D] dark:text-emerald-300">
                 <ShieldCheck
-                  className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400"
+                  className="mt-0.5 h-4 w-4 shrink-0 text-[#16A34A] dark:text-emerald-400"
                   aria-hidden="true"
                 />
                 <span>{t.heroSafetyCabinBadge}</span>
@@ -490,7 +502,7 @@ export function AuthCardGate({
             </div>
           </div>
 
-          <div className="relative mt-2 h-60 w-full overflow-hidden border-t border-zinc-800 bg-zinc-900 sm:h-72">
+          <div className="relative mt-2 h-60 w-full overflow-hidden border-t border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] sm:h-72">
             <img
               src={heroStationImg}
               alt={t.heroImageAlt}
@@ -1276,7 +1288,7 @@ export function AuthCardGate({
                   onClick={() => handleChooseCreatorRole('driver')}
                   className="dz-focus flex flex-col items-start justify-between rounded-2xl border border-[var(--dz-border-strong)] bg-[var(--dz-surface)] p-5 text-left transition-colors hover:border-[var(--dz-primary)] hover:bg-[var(--dz-surface-subtle)] disabled:opacity-60"
                 >
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#18181B] dark:bg-[#27272A] text-white">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] text-[var(--dz-primary)] dark:text-[#60A5FA]">
                     <CarFront className="h-5 w-5" aria-hidden="true" />
                   </div>
                   <div className="mt-4">

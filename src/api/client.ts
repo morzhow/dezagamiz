@@ -7,6 +7,8 @@ import type {
   FuelCode,
   FuelStation,
   LatLngPoint,
+  MarketPricingMode,
+  MarketPricingState,
   MelodyNote,
   MelodySynthPreset,
   MusicPreferences,
@@ -14,6 +16,7 @@ import type {
   PersonalCardTier,
   PersonalTrack,
   SessionPayload,
+  StationCityFilter,
   StationOperationalStatus,
   StationQueueLevel,
 } from '../types/dezagamiz';
@@ -225,8 +228,20 @@ export async function logoutDriver(): Promise<void> {
   setStoredSessionId(null);
 }
 
+export async function fetchStationsLive(): Promise<{
+  stations: FuelStation[];
+  marketPricing?: MarketPricingState;
+  serverTime?: string;
+}> {
+  return apiFetch<{
+    stations: FuelStation[];
+    marketPricing?: MarketPricingState;
+    serverTime?: string;
+  }>('/api/stations');
+}
+
 export async function fetchStations(): Promise<FuelStation[]> {
-  const res = await apiFetch<{ stations: FuelStation[] }>('/api/stations');
+  const res = await fetchStationsLive();
   return res.stations;
 }
 
@@ -457,6 +472,7 @@ export async function createFuelOrder(payload: {
   cardId: string;
   bayCode?: string;
   idempotencyKey?: string;
+  expectedPricePerUnit?: number;
 }): Promise<SessionPayload> {
   return apiFetch<SessionPayload>('/api/orders', {
     method: 'POST',
@@ -531,6 +547,19 @@ export async function updateCreatorStation(
   },
 ): Promise<CreatorOverview> {
   return apiFetch<CreatorOverview>(`/api/creator/stations/${stationId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function updateCreatorMarketPricing(data: {
+  mode?: MarketPricingMode;
+  adjustments?: Partial<Record<FuelCode, number>>;
+  stepDelta?: { fuelCode?: FuelCode | 'all'; deltaUzs: number };
+  resetAdjustments?: boolean;
+  bumpTick?: boolean;
+}): Promise<CreatorOverview> {
+  return apiFetch<CreatorOverview>('/api/creator/market-pricing', {
     method: 'PATCH',
     body: JSON.stringify(data),
   });
@@ -619,6 +648,7 @@ export async function sendAssistantChatMessage(payload: {
   history: Array<{ role: 'user' | 'assistant'; text: string }>;
   context: {
     selectedStationId?: string;
+    selectedCity?: StationCityFilter;
     driverLocation?: LatLngPoint | null;
     lang?: string;
   };

@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   AdvancedMarker,
+  AdvancedMarkerAnchorPoint,
   APILoadingStatus,
   APIProvider,
   ColorScheme,
   InfoWindow,
   Map as GoogleMap,
   Marker,
-  Pin,
+  useAdvancedMarkerRef,
   useApiLoadingStatus,
   useMap,
   useMapsLibrary,
@@ -41,6 +42,7 @@ import {
   haversineDistanceKm,
   isFuelEnabledOnStation,
   pixelOffsetToLatLng,
+  prioritizeNearbyPlaces,
   shouldRefreshOrigin,
 } from '../lib/dezagamiz';
 import { useI18n, type AppLanguage } from '../lib/i18n';
@@ -48,12 +50,15 @@ import { useTheme } from '../lib/theme';
 import type {
   FuelCode,
   LatLngPoint,
+  LocationSourceMode,
+  MarketPricingMode,
   NearbyPlaceCategory,
   NearbyPlaceItem,
   RankedStation,
 } from '../types/dezagamiz';
 import { InteractiveFallbackMap } from './InteractiveFallbackMap';
 import { PegmanIcon, PegmanMapWidget } from './PegmanControl';
+import { MarketLiveIndicator, PriceDeltaTag } from './PriceDeltaTag';
 import {
   StreetView360Overlay,
   type StreetView360Target,
@@ -76,6 +81,15 @@ const DEFAULT_MAP_ID =
   (import.meta.env.VITE_GOOGLE_MAPS_MAP_ID as string | undefined)?.trim() ||
   'DEMO_MAP_ID';
 
+const DARK_RASTER_MAP_STYLES: google.maps.MapTypeStyle[] = [
+  { elementType: 'geometry', stylers: [{ color: '#18181b' }] },
+  { elementType: 'labels.text.stroke', stylers: [{ color: '#18181b' }] },
+  { elementType: 'labels.text.fill', stylers: [{ color: '#a1a1aa' }] },
+  { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#27272a' }] },
+  { featureType: 'road.highway', elementType: 'geometry', stylers: [{ color: '#3f3f46' }] },
+  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#09090b' }] },
+];
+
 interface StationsMapViewProps {
   apiKey: string;
   stations: RankedStation[];
@@ -84,14 +98,17 @@ interface StationsMapViewProps {
   selectedStationId: string;
   fuelFilter: FuelCode | 'all';
   lang: AppLanguage;
+  locationMode?: LocationSourceMode;
   compact?: boolean;
   expanded?: boolean;
   hideOriginSearch?: boolean;
   showNearbyPlaces?: boolean;
   showNearbyList?: boolean;
+  centerOnDriverNonce?: number;
   externalStreetViewRequest?: { stationId: string; nonce: number } | null;
   onSelectStation: (stationId: string) => void;
   onChooseAndRefuel: (stationId: string, preferredFuel?: FuelCode) => void;
+  onRequestMyLocation?: () => void;
   onStationsResolved: (
     resolved: Record<
       string,
@@ -107,6 +124,61 @@ interface StationsMapViewProps {
   onRouteComputed: (info: ComputedRouteInfo | null) => void;
   onRouteLoadingChange?: (loading: boolean) => void;
   onQuotaExceeded: () => void;
+  marketMode?: MarketPricingMode;
+  lastPriceUpdateAt?: number;
+  highlightedStationIds?: string[];
+  hasActiveFilter?: boolean;
+  filterFocusKey?: string;
+  searchQuery?: string;
+  onNearbyPlacesSync?: (state: {
+    places: NearbyPlaceItem[];
+    category: NearbyPlaceCategory;
+    selectedPlaceId: string | null;
+    loading: boolean;
+  }) => void;
+  externalNearbyAction?: {
+    category?: NearbyPlaceCategory;
+    place?: NearbyPlaceItem;
+    nonce: number;
+  } | null;
+}
+
+export interface NearbyPlacesPanelProps {
+  places: NearbyPlaceItem[];
+  category: NearbyPlaceCategory;
+  selectedPlaceId: string | null;
+  loading: boolean;
+  lang: AppLanguage;
+  onChangeCategory: (category: NearbyPlaceCategory) => void;
+  onSelectPlace: (place: NearbyPlaceItem) => void;
+}
+
+function StationAdvancedMarker({
+  position,
+  title,
+  zIndex,
+  onSelectWithMarker,
+  children,
+}: {
+  position: { lat: number; lng: number };
+  title: string;
+  zIndex: number;
+  onSelectWithMarker: (marker: google.maps.marker.AdvancedMarkerElement | null) => void;
+  children: ReactNode;
+}) {
+  const [markerRef, marker] = useAdvancedMarkerRef();
+  return (
+    <AdvancedMarker
+      ref={markerRef}
+      position={position}
+      title={title}
+      zIndex={zIndex}
+      anchorPoint={AdvancedMarkerAnchorPoint.BOTTOM}
+      onClick={() => onSelectWithMarker(marker)}
+    >
+      {children}
+    </AdvancedMarker>
+  );
 }
 
 interface MapViewModeBarProps {
@@ -249,6 +321,131 @@ const NEARBY_CATEGORY_STYLES: Record<
   },
 };
 
+export function NearbyPlacesPanel({
+  places,
+  category,
+  selectedPlaceId,
+  loading,
+  lang,
+  onChangeCategory,
+  onSelectPlace,
+}: NearbyPlacesPanelProps) {
+  const { t } = useI18n();
+  const categoryChips: { id: NearbyPlaceCategory; label: string }[] = [
+    { id: 'all', label: t.nearbyAll },
+    { id: 'gas_station', label: t.nearbyGas },
+    { id: 'cafe', label: t.nearbyFood },
+    { id: 'store', label: t.nearbyStore },
+    { id: 'service', label: t.nearbyService },
+  ];
+
+  return (
+    <div
+      data-testid="nearby-places-panel"
+      className="dz-panel-enter rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-4 shadow-[var(--dz-shadow-sm)] space-y-3"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Compass
+            className="h-4 w-4 text-[var(--dz-primary)] dark:text-[#60A5FA]"
+            aria-hidden="true"
+          />
+          <h3 className="text-sm font-bold text-[var(--dz-ink)]">
+            {t.nearbyPlacesTitle}
+          </h3>
+          <span className="rounded-lg bg-[var(--dz-surface-tint)] px-2 py-0.5 font-mono-tabular text-[11px] font-bold text-[var(--dz-primary)] dark:text-[#60A5FA]">
+            {places.length}
+          </span>
+        </div>
+        {loading && (
+          <span className="inline-flex items-center gap-1.5 text-xs text-[var(--dz-ink-muted)]">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--dz-primary)]" />
+            <span>{t.nearbyPlacesLoading}</span>
+          </span>
+        )}
+      </div>
+
+      <div
+        className="flex flex-wrap gap-1.5"
+        role="group"
+        aria-label={t.nearbyPlacesTitle}
+      >
+        {categoryChips.map((chip) => {
+          const active = category === chip.id;
+          return (
+            <button
+              key={chip.id}
+              type="button"
+              data-testid={`nearby-chip-${chip.id}`}
+              onClick={() => onChangeCategory(chip.id)}
+              className={`dz-focus rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all duration-200 whitespace-nowrap ${
+                active
+                  ? 'border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white'
+                  : 'border-[var(--dz-border)] bg-[var(--dz-bg)] text-[var(--dz-ink-secondary)] hover:border-[var(--dz-primary)] hover:text-[var(--dz-ink)]'
+              }`}
+            >
+              {chip.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {places.length > 0 ? (
+        <div className="grid max-h-[250px] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+          {places.map((place) => {
+            const style = NEARBY_CATEGORY_STYLES[place.category];
+            const isSelected = place.id === selectedPlaceId;
+            return (
+              <button
+                key={place.id}
+                type="button"
+                data-testid={`nearby-place-${place.id}`}
+                onClick={() => onSelectPlace(place)}
+                className={`dz-focus flex items-start justify-between gap-2.5 rounded-2xl border p-3 text-left transition-all duration-200 ${
+                  isSelected
+                    ? 'border-[var(--dz-primary)] bg-[var(--dz-surface-tint)]'
+                    : 'border-[var(--dz-border)] bg-[var(--dz-bg)]/50 hover:border-[var(--dz-primary)]/50 hover:bg-[var(--dz-surface)]'
+                }`}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      aria-hidden="true"
+                      className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[11px] ${style.badgeBg} ${style.badgeText}`}
+                    >
+                      {style.glyph}
+                    </span>
+                    <span className="truncate text-xs font-bold text-[var(--dz-ink)]">
+                      {place.name}
+                    </span>
+                  </div>
+                  {place.primaryTypeLabel && (
+                    <div className="mt-1 truncate text-[11px] font-medium text-[var(--dz-primary)]">
+                      {place.primaryTypeLabel}
+                    </div>
+                  )}
+                  {place.address && (
+                    <div className="mt-0.5 truncate text-[11px] text-[var(--dz-ink-muted)]">
+                      {place.address}
+                    </div>
+                  )}
+                </div>
+                <span className="shrink-0 rounded-lg bg-[var(--dz-surface)] px-2 py-0.5 font-mono-tabular text-[11px] font-bold text-[var(--dz-ink)] border border-[var(--dz-border)]">
+                  {formatDistanceShort(place.distanceKm, lang)}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      ) : !loading ? (
+        <p className="py-3 text-center text-xs text-[var(--dz-ink-muted)]">
+          {t.nearbyPlacesEmpty}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 function MapWorkspace({
   hasGoogleKey = true,
   stations,
@@ -257,20 +454,31 @@ function MapWorkspace({
   selectedStationId,
   fuelFilter,
   lang,
+  locationMode = 'city',
   compact = false,
   expanded = false,
   hideOriginSearch = false,
   showNearbyPlaces = true,
   showNearbyList = true,
+  centerOnDriverNonce = 0,
   externalStreetViewRequest = null,
   apiLoadFailed = false,
   onSelectStation,
   onChooseAndRefuel,
+  onRequestMyLocation,
   onStationsResolved,
   onOriginSelected,
   onRouteComputed,
   onRouteLoadingChange,
   onQuotaExceeded,
+  marketMode,
+  lastPriceUpdateAt,
+  highlightedStationIds,
+  hasActiveFilter = false,
+  filterFocusKey = '',
+  searchQuery = '',
+  onNearbyPlacesSync,
+  externalNearbyAction = null,
 }: Omit<StationsMapViewProps, 'apiKey'> & {
   apiLoadFailed?: boolean;
   hasGoogleKey?: boolean;
@@ -340,8 +548,11 @@ function MapWorkspace({
   const [lookingUpStreetView, setLookingUpStreetView] = useState<boolean>(false);
   const [pegmanDragging, setPegmanDragging] = useState<boolean>(false);
   const [followDriver, setFollowDriver] = useState<boolean>(true);
+  const [pickPointMode, setPickPointMode] = useState<boolean>(false);
 
   const [infoStationId, setInfoStationId] = useState<string | null>(null);
+  const [infoMarkerAnchor, setInfoMarkerAnchor] =
+    useState<google.maps.marker.AdvancedMarkerElement | null>(null);
   const [selectedNearbyPlaceId, setSelectedNearbyPlaceId] = useState<
     string | null
   >(null);
@@ -360,10 +571,11 @@ function MapWorkspace({
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const fallbackViewportRef = useRef<{ lat: number; lng: number; zoom: number }>({
-    lat: 41.3111,
-    lng: 69.2797,
+    lat: 41.2995,
+    lng: 69.2401,
     zoom: 12,
   });
+  const cameraStateRef = useRef<{ lat: number; lng: number; zoom: number } | null>(null);
   const sessionTokenRef = useRef<google.maps.places.AutocompleteSessionToken | null>(
     null,
   );
@@ -377,8 +589,12 @@ function MapWorkspace({
   const lastNearbyOriginRef = useRef<LatLngPoint | null>(null);
   const lastNearbyLangRef = useRef<AppLanguage | null>(null);
   const lastHandledSvNonceRef = useRef<number>(0);
+  const lastHandledCenterNonceRef = useRef<number>(0);
+  const lastSyncedOriginRef = useRef<LatLngPoint | null>(
+    driverLocation ? { lat: driverLocation.lat, lng: driverLocation.lng } : null,
+  );
   const prevIsLiveRef = useRef<boolean>(Boolean(driverLocation?.isLive));
-  const initialCenteredRef = useRef<boolean>(false);
+  const initialCenteredMapRef = useRef<google.maps.Map | null>(null);
 
   const onStationsResolvedRef = useRef(onStationsResolved);
   onStationsResolvedRef.current = onStationsResolved;
@@ -570,6 +786,10 @@ function MapWorkspace({
       lat: driverLocation.lat,
       lng: driverLocation.lng,
     };
+    if (originMovedEnough) {
+      setNearbyPlaces([]);
+      setSelectedNearbyPlaceId(null);
+    }
     lastNearbyOriginRef.current = originSnapshot;
     lastNearbyLangRef.current = lang;
 
@@ -979,14 +1199,20 @@ function MapWorkspace({
       !selectedNearbyPlaceId
     ) {
       map.panTo({ lat: driverLocation.lat, lng: driverLocation.lng });
-      initialCenteredRef.current = true;
+      initialCenteredMapRef.current = map;
       return;
     }
-    if (!initialCenteredRef.current) {
-      if (driverLocation && !targetStation) {
+    if (initialCenteredMapRef.current !== map) {
+      initialCenteredMapRef.current = map;
+      if (cameraStateRef.current) {
+        map.setCenter({
+          lat: cameraStateRef.current.lat,
+          lng: cameraStateRef.current.lng,
+        });
+        map.setZoom(cameraStateRef.current.zoom);
+      } else if (driverLocation && !targetStation) {
         map.panTo({ lat: driverLocation.lat, lng: driverLocation.lng });
         map.setZoom(12);
-        initialCenteredRef.current = true;
       } else if (!driverLocation && stations.length > 0) {
         const firstResolved = stations.find(
           (s) => typeof s.lat === 'number' && typeof s.lng === 'number',
@@ -996,7 +1222,6 @@ function MapWorkspace({
             lat: firstResolved.lat as number,
             lng: firstResolved.lng as number,
           });
-          initialCenteredRef.current = true;
         }
       }
     }
@@ -1012,6 +1237,112 @@ function MapWorkspace({
     stations,
   ]);
 
+  // Recenter Google Maps immediately when city/origin jumps (>250m) or "Моё местоположение" / city button is clicked
+  useEffect(() => {
+    const nonceChanged =
+      centerOnDriverNonce > 0 &&
+      centerOnDriverNonce !== lastHandledCenterNonceRef.current;
+    const originJumped =
+      Boolean(driverLocation) &&
+      !driverLocation?.isLive &&
+      shouldRefreshOrigin(lastSyncedOriginRef.current, driverLocation!, 250);
+
+    if (!nonceChanged && !originJumped) {
+      return;
+    }
+
+    if (nonceChanged) {
+      lastHandledCenterNonceRef.current = centerOnDriverNonce;
+    }
+    if (driverLocation) {
+      lastSyncedOriginRef.current = {
+        lat: driverLocation.lat,
+        lng: driverLocation.lng,
+      };
+      const nextZoom = nonceChanged && driverLocation.isLive ? 14 : 12;
+      cameraStateRef.current = {
+        lat: driverLocation.lat,
+        lng: driverLocation.lng,
+        zoom: nextZoom,
+      };
+      setInfoStationId(null);
+      setInfoMarkerAnchor(null);
+      setSelectedNearbyPlaceId(null);
+      setFollowDriver(true);
+      if (!isFallbackMode && map) {
+        map.setCenter({ lat: driverLocation.lat, lng: driverLocation.lng });
+        map.setZoom(nextZoom);
+      }
+    }
+  }, [
+    centerOnDriverNonce,
+    isFallbackMode,
+    map,
+    driverLocation?.lat,
+    driverLocation?.lng,
+    driverLocation?.isLive,
+  ]);
+
+  const lastFilterFocusKeyRef = useRef<string>('');
+  useEffect(() => {
+    if (!hasActiveFilter || !filterFocusKey) {
+      lastFilterFocusKeyRef.current = '';
+      return;
+    }
+    if (lastFilterFocusKeyRef.current === filterFocusKey) return;
+    lastFilterFocusKeyRef.current = filterFocusKey;
+    if (isFallbackMode || !map) return;
+
+    const pool =
+      highlightedStationIds && highlightedStationIds.length > 0
+        ? stations.filter((s) => highlightedStationIds.includes(s.id))
+        : stations.slice(0, 6);
+    const withCoords = pool.filter(
+      (s) => typeof s.lat === 'number' && typeof s.lng === 'number',
+    );
+    if (withCoords.length === 0) return;
+    setFollowDriver(false);
+    if (withCoords.length === 1) {
+      map.panTo({
+        lat: withCoords[0].lat as number,
+        lng: withCoords[0].lng as number,
+      });
+      map.setZoom(14);
+    } else if (typeof google !== 'undefined' && google.maps?.LatLngBounds) {
+      const bounds = new google.maps.LatLngBounds();
+      for (const s of withCoords) {
+        bounds.extend({ lat: s.lat as number, lng: s.lng as number });
+      }
+      map.fitBounds(bounds, 64);
+    }
+  }, [
+    hasActiveFilter,
+    filterFocusKey,
+    isFallbackMode,
+    map,
+    highlightedStationIds,
+    stations,
+  ]);
+
+  const handleFitAllUzbekistan = useCallback(() => {
+    setFollowDriver(false);
+    setInfoStationId(null);
+    if (!map || typeof google === 'undefined' || !google.maps?.LatLngBounds) {
+      return;
+    }
+    const bounds = new google.maps.LatLngBounds();
+    let count = 0;
+    for (const s of stations) {
+      if (typeof s.lat === 'number' && typeof s.lng === 'number') {
+        bounds.extend({ lat: s.lat, lng: s.lng });
+        count++;
+      }
+    }
+    if (count > 0) {
+      map.fitBounds(bounds, 56);
+    }
+  }, [map, stations]);
+
   const activeInfoStation = useMemo(
     () =>
       stations.find(
@@ -1023,13 +1354,13 @@ function MapWorkspace({
     [stations, infoStationId],
   );
 
-  const filteredNearbyPlaces = useMemo(
-    () =>
+  const filteredNearbyPlaces = useMemo(() => {
+    const base =
       nearbyCategory === 'all'
         ? nearbyPlaces
-        : nearbyPlaces.filter((p) => p.category === nearbyCategory),
-    [nearbyPlaces, nearbyCategory],
-  );
+        : nearbyPlaces.filter((p) => p.category === nearbyCategory);
+    return prioritizeNearbyPlaces(base, searchQuery, fuelFilter);
+  }, [nearbyPlaces, nearbyCategory, searchQuery, fuelFilter]);
 
   const activeNearbyPlace = useMemo(
     () => nearbyPlaces.find((p) => p.id === selectedNearbyPlaceId) || null,
@@ -1051,25 +1382,49 @@ function MapWorkspace({
       ? 'h-[480px] sm:h-[580px]'
       : 'h-[380px] sm:h-[440px]';
 
-  const categoryChips: { id: NearbyPlaceCategory; label: string }[] = [
-    { id: 'all', label: t.nearbyAll },
-    { id: 'gas_station', label: t.nearbyGas },
-    { id: 'cafe', label: t.nearbyFood },
-    { id: 'store', label: t.nearbyStore },
-    { id: 'service', label: t.nearbyService },
-  ];
-
-  function handleFocusNearbyPlace(place: NearbyPlaceItem) {
-    setInfoStationId(null);
-    setSelectedNearbyPlaceId(place.id);
-    if (map) {
-      map.panTo({ lat: place.lat, lng: place.lng });
-      const currentZoom = map.getZoom();
-      if (!currentZoom || currentZoom < 14) {
-        map.setZoom(15);
+  const handleFocusNearbyPlace = useCallback(
+    (place: NearbyPlaceItem) => {
+      setInfoStationId(null);
+      setSelectedNearbyPlaceId(place.id);
+      if (map) {
+        map.panTo({ lat: place.lat, lng: place.lng });
+        const currentZoom = map.getZoom();
+        if (!currentZoom || currentZoom < 14) {
+          map.setZoom(15);
+        }
       }
+    },
+    [map],
+  );
+
+  const onNearbyPlacesSyncRef = useRef(onNearbyPlacesSync);
+  onNearbyPlacesSyncRef.current = onNearbyPlacesSync;
+
+  useEffect(() => {
+    onNearbyPlacesSyncRef.current?.({
+      places: filteredNearbyPlaces,
+      category: nearbyCategory,
+      selectedPlaceId: selectedNearbyPlaceId,
+      loading: nearbyLoading,
+    });
+  }, [filteredNearbyPlaces, nearbyCategory, selectedNearbyPlaceId, nearbyLoading]);
+
+  const lastNearbyActionNonceRef = useRef(0);
+  useEffect(() => {
+    if (
+      !externalNearbyAction ||
+      externalNearbyAction.nonce === lastNearbyActionNonceRef.current
+    ) {
+      return;
     }
-  }
+    lastNearbyActionNonceRef.current = externalNearbyAction.nonce;
+    if (externalNearbyAction.category) {
+      setNearbyCategory(externalNearbyAction.category);
+    }
+    if (externalNearbyAction.place) {
+      handleFocusNearbyPlace(externalNearbyAction.place);
+    }
+  }, [externalNearbyAction, handleFocusNearbyPlace]);
 
   const resolveDefault360Target = useCallback(
     (explicitStation?: RankedStation | null): StreetView360Target => {
@@ -1445,13 +1800,17 @@ function MapWorkspace({
               selectedStationId={selectedStationId}
               fuelFilter={fuelFilter}
               lang={lang}
+              locationMode={locationMode}
               mapLayerMode={mapLayerMode}
               showSatelliteLabels={showSatelliteLabels}
               pegmanDragging={pegmanDragging}
               compact={compact}
               expanded={expanded}
+              centerOnDriverNonce={centerOnDriverNonce}
               onSelectStation={onSelectStation}
               onChooseAndRefuel={onChooseAndRefuel}
+              onRequestMyLocation={onRequestMyLocation}
+              onOriginSelected={onOriginSelected}
               onOpen360={(station) => void handleOpen360ForTarget(station)}
               onViewportChange={(vp) => {
                 fallbackViewportRef.current = vp;
@@ -1459,6 +1818,11 @@ function MapWorkspace({
               onRouteComputed={onRouteComputed}
               onRouteLoadingChange={onRouteLoadingChange}
               onQuotaExceeded={onQuotaExceeded}
+              marketMode={marketMode}
+              lastPriceUpdateAt={lastPriceUpdateAt}
+              highlightedStationIds={highlightedStationIds}
+              hasActiveFilter={hasActiveFilter}
+              filterFocusKey={filterFocusKey}
             />
             <div
               data-testid="map-fallback-notice"
@@ -1485,19 +1849,38 @@ function MapWorkspace({
                     ? ColorScheme.DARK
                     : ColorScheme.LIGHT
               }
+              styles={
+                mapIdUnavailable && mapLayerMode === 'roadmap' && isDark
+                  ? DARK_RASTER_MAP_STYLES
+                  : undefined
+              }
               internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
               defaultCenter={
-                driverLocation
-                  ? { lat: driverLocation.lat, lng: driverLocation.lng }
-                  : { lat: 41.2995, lng: 69.2401 }
+                cameraStateRef.current
+                  ? {
+                      lat: cameraStateRef.current.lat,
+                      lng: cameraStateRef.current.lng,
+                    }
+                  : driverLocation
+                    ? { lat: driverLocation.lat, lng: driverLocation.lng }
+                    : { lat: 41.2995, lng: 69.2401 }
               }
-              defaultZoom={12}
+              defaultZoom={cameraStateRef.current?.zoom ?? 12}
+              minZoom={2}
+              maxZoom={20}
               gestureHandling="greedy"
               zoomControl
               cameraControl={false}
               mapTypeControl={false}
               streetViewControl={false}
               fullscreenControl
+              onCameraChanged={(ev) => {
+                cameraStateRef.current = {
+                  lat: ev.detail.center.lat,
+                  lng: ev.detail.center.lng,
+                  zoom: ev.detail.zoom,
+                };
+              }}
               onMapCapabilitiesChanged={(ev) => {
                 const avail = Boolean(
                   ev.map?.getMapCapabilities?.()?.isAdvancedMarkersAvailable,
@@ -1505,61 +1888,114 @@ function MapWorkspace({
                 setAdvancedMarkersAvailable(avail);
                 setCapabilitiesSettled(true);
               }}
+              onClick={(ev) => {
+                if (!pickPointMode || !ev.detail?.latLng) return;
+                const lat = ev.detail.latLng.lat;
+                const lng = ev.detail.latLng.lng;
+                if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+                setPickPointMode(false);
+                setFollowDriver(false);
+                onOriginSelected({
+                  lat,
+                  lng,
+                  label: t.manualMapPointLabel,
+                  isLive: false,
+                });
+              }}
               style={{ width: '100%', height: '100%' }}
               className="h-full w-full"
             >
-              {/* Driver Live / Starting Location Pin */}
-              {driverLocation &&
-                (advancedMarkersAvailable ? (
-                  <AdvancedMarker
-                    key={driverLocation.isLive ? 'driver-live' : 'driver-static'}
-                    position={{ lat: driverLocation.lat, lng: driverLocation.lng }}
-                    title={
-                      driverLocation.isLive ? t.liveGpsActive : t.youAreHere
-                    }
-                    zIndex={50}
-                  >
-                    {driverLocation.isLive ? (
+              {/* Driver Live / Starting Blue Dot Marker */}
+              {driverLocation && (() => {
+                const nonLiveOriginLabel =
+                  locationMode === 'custom'
+                    ? t.gpsSourceMapPointLabel
+                    : driverLocation.label
+                      ? localizeCity(driverLocation.label)
+                      : t.gpsSourceCityLabel;
+
+                if (advancedMarkersAvailable) {
+                  return (
+                    <AdvancedMarker
+                      key={driverLocation.isLive ? 'driver-live' : 'driver-static'}
+                      position={{ lat: driverLocation.lat, lng: driverLocation.lng }}
+                      anchorPoint={AdvancedMarkerAnchorPoint.CENTER}
+                      title={
+                        driverLocation.isLive ? t.liveGpsActive : nonLiveOriginLabel
+                      }
+                      zIndex={60}
+                    >
                       <div
-                        data-testid="live-driver-marker"
-                        className="relative flex items-center justify-center"
+                        data-testid={
+                          driverLocation.isLive
+                            ? 'live-driver-marker'
+                            : 'user-blue-dot-marker'
+                        }
+                        data-origin-mode={driverLocation.isLive ? 'gps' : locationMode}
+                        data-lat={String(driverLocation.lat)}
+                        data-lng={String(driverLocation.lng)}
+                        className="relative flex flex-col items-center justify-center"
                       >
+                        {driverLocation.isLive && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute h-9 w-9 animate-ping rounded-full bg-[#2563EB]/35"
+                          />
+                        )}
                         <span
                           aria-hidden="true"
-                          className="absolute h-10 w-10 animate-ping rounded-full bg-[#2563EB]/35"
+                          className="absolute h-6 w-6 rounded-full bg-[#2563EB]/20"
                         />
-                        <span className="relative inline-flex items-center gap-1 rounded-full border-2 border-white bg-[#18181B] px-2.5 py-1 text-[11px] font-bold text-white shadow-md">
-                          <span className="h-2 w-2 rounded-full bg-[#16A34A]" />
-                          <span>{t.driverMarkerSelf} · LIVE</span>
-                        </span>
+                        <span className="relative h-4 w-4 rounded-full border-[2.5px] border-white bg-[#2563EB] shadow-[0_2px_8px_rgba(37,99,235,0.6)]" />
+                        {driverLocation.isLive ? (
+                          <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-[#18181B]/90 px-1.5 py-0.5 text-[9px] font-bold text-white shadow-sm whitespace-nowrap">
+                            <span className="h-1.5 w-1.5 rounded-full bg-[#22C55E]" />
+                            <span>
+                              {t.driverMarkerSelf} · LIVE
+                              {typeof driverLocation.accuracy === 'number'
+                                ? ` ±${driverLocation.accuracy}${t.meterUnit}`
+                                : ''}
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="mt-1 inline-flex items-center rounded-full bg-[#18181B]/85 px-1.5 py-0.5 text-[9px] font-bold text-white shadow-sm whitespace-nowrap">
+                            {nonLiveOriginLabel}
+                          </span>
+                        )}
                       </div>
-                    ) : (
-                      <Pin
-                        background="#18181B"
-                        borderColor="#FFFFFF"
-                        glyphColor="#FFFFFF"
-                        glyph={t.driverMarkerSelf}
-                      />
-                    )}
-                  </AdvancedMarker>
-                ) : capabilitiesSettled || mapIdUnavailable ? (
-                  <Marker
-                    key={driverLocation.isLive ? 'driver-live-fb' : 'driver-static-fb'}
-                    position={{ lat: driverLocation.lat, lng: driverLocation.lng }}
-                    title={
-                      driverLocation.isLive ? t.liveGpsActive : t.youAreHere
-                    }
-                    label={{
-                      text: t.driverMarkerSelf,
-                      color: '#FFFFFF',
-                      fontWeight: '700',
-                      fontSize: '12px',
-                    }}
-                    zIndex={50}
-                  />
-                ) : null)}
+                    </AdvancedMarker>
+                  );
+                }
 
-              {/* Catalog Station Pins */}
+                if (capabilitiesSettled || mapIdUnavailable) {
+                  return (
+                    <Marker
+                      key={driverLocation.isLive ? 'driver-live-fb' : 'driver-static-fb'}
+                      position={{ lat: driverLocation.lat, lng: driverLocation.lng }}
+                      title={
+                        driverLocation.isLive ? t.liveGpsActive : nonLiveOriginLabel
+                      }
+                      icon={
+                        typeof google !== 'undefined' && google.maps?.SymbolPath
+                          ? {
+                              path: google.maps.SymbolPath.CIRCLE,
+                              scale: 8,
+                              fillColor: '#2563EB',
+                              fillOpacity: 1,
+                              strokeColor: '#FFFFFF',
+                              strokeWeight: 2.5,
+                            }
+                          : undefined
+                      }
+                      zIndex={60}
+                    />
+                  );
+                }
+
+                return null;
+              })()}
+
+              {/* Catalog Station Live Price + Delta Pins */}
               {stations.map((station) => {
                 if (
                   typeof station.lat !== 'number' ||
@@ -1568,36 +2004,137 @@ function MapWorkspace({
                   return null;
                 }
                 const isTarget = station.id === targetStationId;
-                const isSelected = station.id === selectedStationId;
-                const matches = station.supportsSelectedFuel;
+                const isSelected =
+                  station.id === selectedStationId || station.id === infoStationId;
+                const matchIdx = highlightedStationIds
+                  ? highlightedStationIds.indexOf(station.id)
+                  : -1;
+                const isTopMatch = Boolean(hasActiveFilter && matchIdx >= 0);
+                const isMaint = station.operationalStatus === 'maintenance';
+                const isBusy = station.operationalStatus === 'busy';
 
-                const background = isTarget
-                  ? '#16A34A'
-                  : matches || isSelected
-                    ? '#2563EB'
-                    : '#64748B';
+                const displayFuel: FuelCode =
+                  fuelFilter !== 'all' &&
+                  station.prices[fuelFilter] &&
+                  isFuelEnabledOnStation(station, fuelFilter)
+                    ? fuelFilter
+                    : station.prices.metan &&
+                        isFuelEnabledOnStation(station, 'metan')
+                      ? 'metan'
+                      : station.prices.propan &&
+                          isFuelEnabledOnStation(station, 'propan')
+                        ? 'propan'
+                        : station.prices.ai92
+                          ? 'ai92'
+                          : 'ai95';
+                const priceVal = station.prices[displayFuel];
+                const snap = station.priceSnapshots?.[displayFuel];
+                const deltaUzs = snap?.deltaUzs ?? 0;
+
+                const pillToneClass = isMaint
+                  ? 'border-[#DC2626]/60 bg-[#71717A] text-white opacity-85'
+                  : isTarget
+                    ? 'border-white bg-[#16A34A] text-white ring-2 ring-[#16A34A]/30 scale-105'
+                    : isSelected
+                      ? 'border-white bg-[#2563EB] text-white ring-2 ring-[#2563EB]/30 scale-105'
+                      : isTopMatch
+                        ? isDark
+                          ? 'border-[#3B82F6] bg-[#18181B] text-[#FAFAFA] ring-2 ring-[#2563EB]/40'
+                          : 'border-[#2563EB] bg-white text-[#0F172A] ring-2 ring-[#2563EB]/35'
+                        : isDark
+                          ? 'border-[#3F3F46] bg-[#18181B] text-[#FAFAFA] hover:border-[#3B82F6]'
+                          : 'border-[#CBD5E1] bg-white text-[#0F172A] hover:border-[#2563EB]';
+
+                const dotColor = isMaint
+                  ? 'bg-[#FCA5A5]'
+                  : isBusy
+                    ? 'bg-[#FBBF24]'
+                    : isTarget || isSelected
+                      ? 'bg-[#86EFAC]'
+                      : 'bg-[#16A34A]';
+
+                const markerZIndex = isTarget
+                  ? 58
+                  : isTopMatch
+                    ? 48 - Math.min(matchIdx, 8)
+                    : isSelected
+                      ? 32
+                      : 12;
 
                 if (advancedMarkersAvailable) {
                   return (
-                    <AdvancedMarker
+                    <StationAdvancedMarker
                       key={station.id}
                       position={{ lat: station.lat, lng: station.lng }}
                       title={`${localizeStationName(station.id, station.name)} (${formatCoordinates(station.lat, station.lng)})`}
-                      zIndex={isTarget ? 35 : isSelected ? 25 : 12}
-                      onClick={() => {
+                      zIndex={markerZIndex}
+                      onSelectWithMarker={(markerEl) => {
                         setSelectedNearbyPlaceId(null);
                         setInfoStationId(station.id);
+                        setInfoMarkerAnchor(markerEl);
                         onSelectStation(station.id);
                       }}
                     >
-                      <Pin
-                        background={background}
-                        borderColor={pegmanDragging ? '#38BDF8' : '#FFFFFF'}
-                        glyphColor="#FFFFFF"
-                        glyph={isTarget ? '★' : '⛽'}
-                        scale={pegmanDragging ? 1.2 : isTarget ? 1.15 : 1}
-                      />
-                    </AdvancedMarker>
+                      <div
+                        data-testid={`gmaps-station-pin-${station.id}`}
+                        data-pin-priority={isTarget ? 'target' : isTopMatch ? 'match' : 'default'}
+                        className="flex flex-col items-center transition-transform duration-150 hover:scale-105"
+                      >
+                        <div
+                          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold shadow-md whitespace-nowrap ${pillToneClass} ${
+                            pegmanDragging ? 'ring-2 ring-[#38BDF8]' : ''
+                          }`}
+                        >
+                          {isTopMatch && (
+                            <span
+                              className={`font-mono-tabular text-[10px] font-extrabold ${
+                                isTarget || isSelected ? 'text-white' : 'text-[#2563EB] dark:text-[#60A5FA]'
+                              }`}
+                            >
+                              #{matchIdx + 1}
+                            </span>
+                          )}
+                          <span
+                            className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotColor}`}
+                          />
+                          <span className="font-mono-tabular">
+                            {typeof priceVal === 'number'
+                              ? formatMoney(priceVal)
+                              : fuelShortLabel(displayFuel)}
+                          </span>
+                          {deltaUzs !== 0 && !isMaint && (
+                            <span
+                              className={`font-mono-tabular text-[9px] font-extrabold ${
+                                isTarget || isSelected
+                                  ? 'text-white/90'
+                                  : deltaUzs > 0
+                                    ? isDark
+                                      ? 'text-[#FBBF24]'
+                                      : 'text-[#B45309]'
+                                    : isDark
+                                      ? 'text-[#4ADE80]'
+                                      : 'text-[#15803D]'
+                              }`}
+                            >
+                              {deltaUzs > 0 ? `▲+${deltaUzs}` : `▼${deltaUzs}`}
+                            </span>
+                          )}
+                        </div>
+                        <div
+                          className={`h-2 w-2 -translate-y-1 rotate-45 shadow-xs ${
+                            isMaint
+                              ? 'bg-[#71717A]'
+                              : isTarget
+                                ? 'bg-[#16A34A]'
+                                : isSelected
+                                  ? 'bg-[#2563EB]'
+                                  : isDark
+                                    ? 'bg-[#18181B] border-r border-b border-[#3F3F46]'
+                                    : 'bg-white border-r border-b border-[#CBD5E1]'
+                          }`}
+                        />
+                      </div>
+                    </StationAdvancedMarker>
                   );
                 }
 
@@ -1608,15 +2145,21 @@ function MapWorkspace({
                       position={{ lat: station.lat, lng: station.lng }}
                       title={`${localizeStationName(station.id, station.name)} (${formatCoordinates(station.lat, station.lng)})`}
                       label={{
-                        text: isTarget ? '★' : '⛽',
+                        text:
+                          typeof priceVal === 'number'
+                            ? formatMoney(priceVal)
+                            : isTarget
+                              ? '★'
+                              : '⛽',
                         color: '#FFFFFF',
                         fontWeight: '700',
-                        fontSize: '12px',
+                        fontSize: '11px',
                       }}
-                      zIndex={isTarget ? 35 : isSelected ? 25 : 12}
+                      zIndex={markerZIndex}
                       onClick={() => {
                         setSelectedNearbyPlaceId(null);
                         setInfoStationId(station.id);
+                        setInfoMarkerAnchor(null);
                         onSelectStation(station.id);
                       }}
                     />
@@ -1676,20 +2219,66 @@ function MapWorkspace({
                 typeof activeInfoStation.lat === 'number' &&
                 typeof activeInfoStation.lng === 'number' && (
                   <InfoWindow
-                    position={{
-                      lat: activeInfoStation.lat,
-                      lng: activeInfoStation.lng,
+                    anchor={
+                      advancedMarkersAvailable && infoMarkerAnchor
+                        ? infoMarkerAnchor
+                        : undefined
+                    }
+                    position={
+                      advancedMarkersAvailable && infoMarkerAnchor
+                        ? undefined
+                        : {
+                            lat: activeInfoStation.lat,
+                            lng: activeInfoStation.lng,
+                          }
+                    }
+                    onCloseClick={() => {
+                      setInfoStationId(null);
+                      setInfoMarkerAnchor(null);
                     }}
-                    onCloseClick={() => setInfoStationId(null)}
                   >
-                    <div className="max-w-[270px] space-y-2 bg-white p-1 text-[#0F172A]">
+                    <div
+                      data-testid="gmaps-station-infowindow"
+                      className={`max-w-[290px] space-y-2 p-1 ${
+                        isDark ? 'bg-[#18181B] text-[#FAFAFA]' : 'bg-white text-[#0F172A]'
+                      }`}
+                    >
                       <div>
-                        <div className="text-xs font-bold leading-snug text-[#0F172A]">
-                          {localizeStationName(activeInfoStation.id, activeInfoStation.name)}
+                        <div className="flex items-start justify-between gap-2">
+                          <div
+                            className={`text-xs font-bold leading-snug ${
+                              isDark ? 'text-[#FAFAFA]' : 'text-[#0F172A]'
+                            }`}
+                          >
+                            {localizeStationName(
+                              activeInfoStation.id,
+                              activeInfoStation.name,
+                            )}
+                          </div>
+                          <span
+                            className={`shrink-0 rounded px-1.5 py-0.5 font-mono-tabular text-[10px] font-bold ${
+                              isDark
+                                ? 'bg-[#27272A] text-[#60A5FA]'
+                                : 'bg-[#EFF6FF] text-[#2563EB]'
+                            }`}
+                          >
+                            {formatDistanceShort(
+                              activeInfoStation.straightDistanceKm ??
+                                activeInfoStation.distanceKm,
+                              lang,
+                            )}
+                          </span>
                         </div>
-                        <div className="mt-0.5 text-[11px] text-[#475569]">
+                        <div
+                          className={`mt-0.5 text-[11px] ${
+                            isDark ? 'text-[#A1A1AA]' : 'text-[#475569]'
+                          }`}
+                        >
                           {activeInfoStation.formattedAddress ||
-                            localizeStationAddress(activeInfoStation.id, activeInfoStation.address)}
+                            localizeStationAddress(
+                              activeInfoStation.id,
+                              activeInfoStation.address,
+                            )}
                         </div>
                       </div>
 
@@ -1697,10 +2286,16 @@ function MapWorkspace({
                         <span
                           className={`rounded px-1.5 py-0.5 ${
                             activeInfoStation.operationalStatus === 'maintenance'
-                              ? 'bg-[#FEF2F2] text-[#DC2626]'
+                              ? isDark
+                                ? 'bg-red-950/60 text-red-400'
+                                : 'bg-[#FEF2F2] text-[#DC2626]'
                               : activeInfoStation.operationalStatus === 'busy'
-                                ? 'bg-[#FFFBEB] text-[#D97706]'
-                                : 'bg-[#F0FDF4] text-[#16A34A]'
+                                ? isDark
+                                  ? 'bg-amber-950/60 text-amber-300'
+                                  : 'bg-[#FFFBEB] text-[#D97706]'
+                                : isDark
+                                  ? 'bg-emerald-950/60 text-emerald-400'
+                                  : 'bg-[#F0FDF4] text-[#16A34A]'
                           }`}
                         >
                           {activeInfoStation.operationalStatus === 'maintenance'
@@ -1710,7 +2305,13 @@ function MapWorkspace({
                               : t.stationStatusOpen}
                         </span>
                         {activeInfoStation.operationalStatus !== 'maintenance' && (
-                          <span className="rounded bg-[#F1F5F9] px-1.5 py-0.5 text-[#475569]">
+                          <span
+                            className={`rounded px-1.5 py-0.5 ${
+                              isDark
+                                ? 'bg-[#27272A] text-[#A1A1AA]'
+                                : 'bg-[#F1F5F9] text-[#475569]'
+                            }`}
+                          >
                             {(() => {
                               const q = getEffectiveQueueLevel(activeInfoStation);
                               return q === 'high'
@@ -1727,27 +2328,45 @@ function MapWorkspace({
                         </span>
                       </div>
 
+                      <MarketLiveIndicator
+                        marketMode={marketMode}
+                        lastUpdatedAt={lastPriceUpdateAt}
+                        compact
+                        forceLightSurface={!isDark}
+                        testId="gmaps-infowindow-live-indicator"
+                      />
+
                       <div className="grid grid-cols-2 gap-1">
                         {(['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]).map((code) => {
                           const price = activeInfoStation.prices[code];
                           if (!price) return null;
                           const enabled = isFuelEnabledOnStation(activeInfoStation, code);
                           const isHighlighted = enabled && code === infoFuelCode;
+                          const snap = activeInfoStation.priceSnapshots?.[code];
                           return (
                             <div
                               key={code}
-                              className={`flex items-center justify-between gap-1 rounded border px-1.5 py-0.5 text-[10px] ${
+                              className={`flex flex-col justify-between gap-0.5 rounded border px-1.5 py-0.5 text-[10px] ${
                                 !enabled
-                                  ? 'border-[#E2E8F0] bg-[#F8FAFC] text-[#94A3B8] line-through'
+                                  ? isDark
+                                    ? 'border-[#27272A] bg-[#09090B] text-[#52525B] line-through'
+                                    : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#94A3B8] line-through'
                                   : isHighlighted
-                                    ? 'border-[#2563EB]/40 bg-[#EFF6FF] font-bold text-[#2563EB]'
-                                    : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#0F172A]'
+                                    ? isDark
+                                      ? 'border-[#2563EB]/60 bg-[#2563EB]/15 font-bold text-[#60A5FA]'
+                                      : 'border-[#2563EB]/40 bg-[#EFF6FF] font-bold text-[#2563EB]'
+                                    : isDark
+                                      ? 'border-[#27272A] bg-[#202024] text-[#FAFAFA]'
+                                      : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#0F172A]'
                               }`}
                             >
-                              <span>{fuelShortLabel(code)}</span>
-                              <span className="font-mono-tabular font-bold">
-                                {enabled ? formatMoney(price) : t.creatorFuelOff}
-                              </span>
+                              <div className="flex items-center justify-between gap-1">
+                                <span>{fuelShortLabel(code)}</span>
+                                <span className="font-mono-tabular font-bold">
+                                  {enabled ? formatMoney(price) : t.creatorFuelOff}
+                                </span>
+                              </div>
+                              {enabled && <PriceDeltaTag snapshot={snap} compact />}
                             </div>
                           );
                         })}
@@ -1761,8 +2380,12 @@ function MapWorkspace({
                           <div
                             className={`flex items-start gap-1.5 rounded-lg border px-2 py-1 text-[10px] font-semibold leading-snug ${
                               hasMetan
-                                ? 'border-[#FCD34D] bg-[#FFFBEB] text-[#78350F]'
-                                : 'border-[#BBF7D0] bg-[#F0FDF4] text-[#15803D]'
+                                ? isDark
+                                  ? 'border-amber-700/70 bg-amber-950/60 text-amber-100'
+                                  : 'border-[#FCD34D] bg-[#FFFBEB] text-[#78350F]'
+                                : isDark
+                                  ? 'border-emerald-800/70 bg-emerald-950/50 text-emerald-200'
+                                  : 'border-[#BBF7D0] bg-[#F0FDF4] text-[#15803D]'
                             }`}
                           >
                             {hasMetan ? (
@@ -1779,7 +2402,7 @@ function MapWorkspace({
                         );
                       })()}
 
-                      <div className="mt-1.5 flex items-center gap-1.5">
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
                           disabled={activeInfoStation.operationalStatus === 'maintenance'}
@@ -1789,16 +2412,37 @@ function MapWorkspace({
                               fuelFilter !== 'all' ? fuelFilter : undefined,
                             )
                           }
-                          className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-[#2563EB] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-50"
+                          className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-[#2563EB] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-50 whitespace-nowrap"
                         >
                           <Navigation className="h-3 w-3" aria-hidden="true" />
                           <span>{t.refuelHereBtn}</span>
                         </button>
+                        <a
+                          href={buildGoogleMapsDirectionsUrl(driverLocation, {
+                            lat: activeInfoStation.lat,
+                            lng: activeInfoStation.lng,
+                          })}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          data-testid="infowindow-gmaps-btn"
+                          className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold whitespace-nowrap ${
+                            isDark
+                              ? 'border-[#3F3F46] bg-[#27272A] text-[#FAFAFA] hover:border-[#60A5FA]'
+                              : 'border-[#CBD5E1] bg-white text-[#0F172A] hover:border-[#2563EB] hover:text-[#2563EB]'
+                          }`}
+                        >
+                          <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                          <span>{t.openGoogleMapsBtn}</span>
+                        </a>
                         <button
                           type="button"
                           data-testid="infowindow-360-btn"
                           onClick={() => void handleOpen360ForTarget(activeInfoStation)}
-                          className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#2563EB]/35 bg-[#EFF6FF] px-2 py-1.5 text-xs font-bold text-[#2563EB] hover:bg-[#DBEAFE]"
+                          className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-bold ${
+                            isDark
+                              ? 'border-[#2563EB]/50 bg-[#2563EB]/20 text-[#60A5FA] hover:bg-[#2563EB]/30'
+                              : 'border-[#2563EB]/35 bg-[#EFF6FF] text-[#2563EB] hover:bg-[#DBEAFE]'
+                          }`}
                           title={t.mapView360Btn}
                         >
                           <Globe className="h-3 w-3" aria-hidden="true" />
@@ -1906,35 +2550,67 @@ function MapWorkspace({
               </div>
             )}
 
-            {/* Follow-Me / Recenter button on Google Map */}
-            {!streetViewTarget && !isGoogleStreetViewOpen && driverLocation && (
-              <button
-                type="button"
-                data-testid="map-follow-driver-btn"
-                aria-pressed={followDriver}
-                onClick={() => {
-                  setFollowDriver(true);
-                  if (map) {
-                    map.panTo({ lat: driverLocation.lat, lng: driverLocation.lng });
-                    const curZoom = map.getZoom?.();
-                    if (!curZoom || curZoom < 13) {
-                      map.setZoom(14);
-                    }
-                  }
-                }}
-                className={`dz-focus pointer-events-auto absolute bottom-8 left-3 z-20 inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold shadow-md backdrop-blur-md transition-all ${
-                  followDriver && driverLocation.isLive
-                    ? 'border-[var(--dz-success)]/50 bg-[var(--dz-success-bg)]/95 text-[var(--dz-success)]'
-                    : 'border-[var(--dz-border)] bg-[var(--dz-surface)]/95 text-[var(--dz-ink)] hover:border-[var(--dz-primary)] hover:text-[var(--dz-primary)]'
-                }`}
+            {pickPointMode && !streetViewTarget && !isGoogleStreetViewOpen && (
+              <div
+                data-testid="pick-map-point-banner"
+                className="pointer-events-none absolute left-1/2 top-16 z-30 -translate-x-1/2 rounded-xl border border-[var(--dz-primary)] bg-[var(--dz-surface)]/95 px-3 py-1.5 text-xs font-semibold text-[var(--dz-primary)] shadow-md backdrop-blur-md whitespace-nowrap"
               >
-                <Crosshair className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>
-                  {followDriver && driverLocation.isLive
-                    ? t.mapFollowingDriver
-                    : t.mapFollowDriverBtn}
-                </span>
-              </button>
+                {t.pickMapPointActiveHint}
+              </div>
+            )}
+
+            {/* My Location + Pick Point + Fit Uzbekistan Controls on Google Map */}
+            {!streetViewTarget && !isGoogleStreetViewOpen && (
+              <div className="pointer-events-auto absolute bottom-8 left-3 z-20 flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="map-follow-driver-btn"
+                  aria-pressed={followDriver}
+                  onClick={() => {
+                    setPickPointMode(false);
+                    setFollowDriver(true);
+                    onRequestMyLocation?.();
+                    if (map && driverLocation) {
+                      map.panTo({ lat: driverLocation.lat, lng: driverLocation.lng });
+                      const curZoom = map.getZoom?.();
+                      if (!curZoom || curZoom < 13) {
+                        map.setZoom(14);
+                      }
+                    }
+                  }}
+                  className={`dz-focus inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold shadow-md backdrop-blur-md transition-all ${
+                    followDriver && driverLocation?.isLive
+                      ? 'border-[var(--dz-success)]/50 bg-[var(--dz-success-bg)]/95 text-[var(--dz-success)]'
+                      : 'border-[var(--dz-border)] bg-[var(--dz-surface)]/95 text-[var(--dz-ink)] hover:border-[var(--dz-primary)] hover:text-[var(--dz-primary)]'
+                  }`}
+                >
+                  <Crosshair className="h-3.5 w-3.5 text-[#2563EB]" aria-hidden="true" />
+                  <span>{t.locationModeMyLocation}</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="pick-map-point-btn"
+                  aria-pressed={pickPointMode}
+                  onClick={() => setPickPointMode((prev) => !prev)}
+                  className={`dz-focus inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-semibold shadow-md backdrop-blur-md transition-all ${
+                    pickPointMode
+                      ? 'border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white'
+                      : 'border-[var(--dz-border)] bg-[var(--dz-surface)]/95 text-[var(--dz-ink-secondary)] hover:border-[var(--dz-primary)] hover:text-[var(--dz-primary)]'
+                  }`}
+                >
+                  <Navigation className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{t.pickMapPointBtn}</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="map-fit-uzbekistan-btn"
+                  onClick={handleFitAllUzbekistan}
+                  className="dz-focus inline-flex items-center gap-1.5 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)]/95 px-2.5 py-2 text-xs font-semibold text-[var(--dz-ink-secondary)] shadow-md backdrop-blur-md transition-all hover:border-[var(--dz-primary)] hover:text-[var(--dz-primary)]"
+                >
+                  <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{t.mapFitUzbekistanBtn}</span>
+                </button>
+              </div>
             )}
           </>
         )}
@@ -1975,109 +2651,15 @@ function MapWorkspace({
 
       {/* All Nearby Places Interactive List + Category Chips */}
       {showNearbyPlaces && showNearbyList && (
-        <div
-          data-testid="nearby-places-panel"
-          className="dz-panel-enter rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-4 shadow-[var(--dz-shadow-sm)] space-y-3"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Compass
-                className="h-4 w-4 text-[var(--dz-primary)] dark:text-[#60A5FA]"
-                aria-hidden="true"
-              />
-              <h3 className="text-sm font-bold text-[var(--dz-ink)]">
-                {t.nearbyPlacesTitle}
-              </h3>
-              <span className="rounded-lg bg-[var(--dz-surface-tint)] px-2 py-0.5 font-mono-tabular text-[11px] font-bold text-[var(--dz-primary)] dark:text-[#60A5FA]">
-                {filteredNearbyPlaces.length}
-              </span>
-            </div>
-            {nearbyLoading && (
-              <span className="inline-flex items-center gap-1.5 text-xs text-[var(--dz-ink-muted)]">
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--dz-primary)]" />
-                <span>{t.nearbyPlacesLoading}</span>
-              </span>
-            )}
-          </div>
-
-          <div
-            className="flex flex-wrap gap-1.5"
-            role="group"
-            aria-label={t.nearbyPlacesTitle}
-          >
-            {categoryChips.map((chip) => {
-              const active = nearbyCategory === chip.id;
-              return (
-                <button
-                  key={chip.id}
-                  type="button"
-                  data-testid={`nearby-chip-${chip.id}`}
-                  onClick={() => setNearbyCategory(chip.id)}
-                  className={`dz-focus rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all duration-200 whitespace-nowrap ${
-                    active
-                      ? 'border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white'
-                      : 'border-[var(--dz-border)] bg-[var(--dz-bg)] text-[var(--dz-ink-secondary)] hover:border-[var(--dz-primary)] hover:text-[var(--dz-ink)]'
-                  }`}
-                >
-                  {chip.label}
-                </button>
-              );
-            })}
-          </div>
-
-          {filteredNearbyPlaces.length > 0 ? (
-            <div className="grid max-h-[250px] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
-              {filteredNearbyPlaces.map((place) => {
-                const style = NEARBY_CATEGORY_STYLES[place.category];
-                const isSelected = place.id === selectedNearbyPlaceId;
-                return (
-                  <button
-                    key={place.id}
-                    type="button"
-                    data-testid={`nearby-place-${place.id}`}
-                    onClick={() => handleFocusNearbyPlace(place)}
-                    className={`dz-focus flex items-start justify-between gap-2.5 rounded-2xl border p-3 text-left transition-all duration-200 ${
-                      isSelected
-                        ? 'border-[var(--dz-primary)] bg-[var(--dz-surface-tint)]'
-                        : 'border-[var(--dz-border)] bg-[var(--dz-bg)]/50 hover:border-[var(--dz-primary)]/50 hover:bg-[var(--dz-surface)]'
-                    }`}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <span
-                          aria-hidden="true"
-                          className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[11px] ${style.badgeBg} ${style.badgeText}`}
-                        >
-                          {style.glyph}
-                        </span>
-                        <span className="truncate text-xs font-bold text-[var(--dz-ink)]">
-                          {place.name}
-                        </span>
-                      </div>
-                      {place.primaryTypeLabel && (
-                        <div className="mt-1 truncate text-[11px] font-medium text-[var(--dz-primary)]">
-                          {place.primaryTypeLabel}
-                        </div>
-                      )}
-                      {place.address && (
-                        <div className="mt-0.5 truncate text-[11px] text-[var(--dz-ink-muted)]">
-                          {place.address}
-                        </div>
-                      )}
-                    </div>
-                    <span className="shrink-0 rounded-lg bg-[var(--dz-surface)] px-2 py-0.5 font-mono-tabular text-[11px] font-bold text-[var(--dz-ink)] border border-[var(--dz-border)]">
-                      {formatDistanceShort(place.distanceKm, lang)}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : !nearbyLoading ? (
-            <p className="py-3 text-center text-xs text-[var(--dz-ink-muted)]">
-              {t.nearbyPlacesEmpty}
-            </p>
-          ) : null}
-        </div>
+        <NearbyPlacesPanel
+          places={filteredNearbyPlaces}
+          category={nearbyCategory}
+          selectedPlaceId={selectedNearbyPlaceId}
+          loading={nearbyLoading}
+          lang={lang}
+          onChangeCategory={setNearbyCategory}
+          onSelectPlace={handleFocusNearbyPlace}
+        />
       )}
     </div>
   );
@@ -2215,13 +2797,17 @@ function NoKeyMapWorkspace(props: StationsMapViewProps) {
         selectedStationId={props.selectedStationId}
         fuelFilter={props.fuelFilter}
         lang={props.lang}
+        locationMode={props.locationMode}
         mapLayerMode={mapLayerMode}
         showSatelliteLabels={showSatelliteLabels}
         pegmanDragging={pegmanDragging}
         compact={props.compact}
         expanded={props.expanded}
+        centerOnDriverNonce={props.centerOnDriverNonce}
         onSelectStation={props.onSelectStation}
         onChooseAndRefuel={props.onChooseAndRefuel}
+        onRequestMyLocation={props.onRequestMyLocation}
+        onOriginSelected={props.onOriginSelected}
         onOpen360={(station) => open360ForStation(station)}
         onViewportChange={(vp) => {
           fallbackViewportRef.current = vp;
@@ -2229,6 +2815,11 @@ function NoKeyMapWorkspace(props: StationsMapViewProps) {
         onRouteComputed={props.onRouteComputed}
         onRouteLoadingChange={props.onRouteLoadingChange}
         onQuotaExceeded={props.onQuotaExceeded}
+        marketMode={props.marketMode}
+        lastPriceUpdateAt={props.lastPriceUpdateAt}
+        highlightedStationIds={props.highlightedStationIds}
+        hasActiveFilter={props.hasActiveFilter}
+        filterFocusKey={props.filterFocusKey}
       />
       <div
         data-testid="map-fallback-notice"
@@ -2340,20 +2931,31 @@ export function StationsMapView(props: StationsMapViewProps) {
         selectedStationId={props.selectedStationId}
         fuelFilter={props.fuelFilter}
         lang={props.lang}
+        locationMode={props.locationMode}
         compact={props.compact}
         expanded={props.expanded}
         hideOriginSearch={props.hideOriginSearch}
         showNearbyPlaces={props.showNearbyPlaces}
         showNearbyList={props.showNearbyList}
+        centerOnDriverNonce={props.centerOnDriverNonce}
         externalStreetViewRequest={props.externalStreetViewRequest}
         apiLoadFailed={apiLoadFailed}
         onSelectStation={props.onSelectStation}
         onChooseAndRefuel={props.onChooseAndRefuel}
+        onRequestMyLocation={props.onRequestMyLocation}
         onStationsResolved={props.onStationsResolved}
         onOriginSelected={props.onOriginSelected}
         onRouteComputed={props.onRouteComputed}
         onRouteLoadingChange={props.onRouteLoadingChange}
         onQuotaExceeded={props.onQuotaExceeded}
+        marketMode={props.marketMode}
+        lastPriceUpdateAt={props.lastPriceUpdateAt}
+        highlightedStationIds={props.highlightedStationIds}
+        hasActiveFilter={props.hasActiveFilter}
+        filterFocusKey={props.filterFocusKey}
+        searchQuery={props.searchQuery}
+        onNearbyPlacesSync={props.onNearbyPlacesSync}
+        externalNearbyAction={props.externalNearbyAction}
       />
     </APIProvider>
   );
