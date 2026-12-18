@@ -25,6 +25,7 @@ import {
   sanitizeMelodyNotes,
 } from './src/lib/melodyEngine';
 import {
+  ALL_FUEL_CODES,
   applyDynamicPricingToStations,
   calculateFuelVolume,
   calculatePersonalCardCashback,
@@ -350,7 +351,7 @@ function getMarketPricing(db: DbState): MarketPricingState {
       : 'standard';
   const adjustments: Partial<Record<FuelCode, number>> = {};
   if (raw?.adjustments && typeof raw.adjustments === 'object') {
-    for (const code of ['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]) {
+    for (const code of ALL_FUEL_CODES) {
       const val = Number(raw.adjustments[code]);
       if (Number.isFinite(val) && val !== 0) {
         adjustments[code] = clampMarketAdjustmentUzs(val);
@@ -742,11 +743,8 @@ async function startServer() {
     }
 
     const fuelKey: FuelCode =
-      preferredFuel === 'metan' ||
-      preferredFuel === 'propan' ||
-      preferredFuel === 'ai92' ||
-      preferredFuel === 'ai95'
-        ? preferredFuel
+      ALL_FUEL_CODES.includes(preferredFuel as FuelCode)
+        ? (preferredFuel as FuelCode)
         : 'metan';
 
     const db = loadDb();
@@ -1090,7 +1088,7 @@ async function startServer() {
     } = req.body ?? {};
     const nextPrices: Partial<Record<FuelCode, number>> = { ...(existing.prices || {}) };
     if (prices && typeof prices === 'object') {
-      for (const key of ['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]) {
+      for (const key of ALL_FUEL_CODES) {
         const val = Number(prices[key]);
         if (station.prices[key] && Number.isFinite(val) && val >= 1000 && val <= 50000) {
           nextPrices[key] = Math.round(val);
@@ -1130,7 +1128,7 @@ async function startServer() {
 
     const nextDisabledFuels: FuelCode[] = Array.isArray(disabledFuels)
       ? (disabledFuels.filter((f): f is FuelCode =>
-          ['metan', 'propan', 'ai92', 'ai95'].includes(String(f)),
+          ALL_FUEL_CODES.includes(String(f) as FuelCode),
         ))
       : existing.disabledFuels || [];
 
@@ -1180,7 +1178,7 @@ async function startServer() {
       : { ...(current.adjustments || {}) };
 
     if (!resetAdjustments && adjustments && typeof adjustments === 'object') {
-      for (const code of ['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]) {
+      for (const code of ALL_FUEL_CODES) {
         if (adjustments[code] !== undefined) {
           const clamped = clampMarketAdjustmentUzs(Number(adjustments[code]));
           if (clamped === 0) {
@@ -1200,10 +1198,8 @@ async function startServer() {
       const delta = Number(stepDelta.deltaUzs);
       const targetFuels: FuelCode[] =
         stepDelta.fuelCode === 'all' || !stepDelta.fuelCode
-          ? ['metan', 'propan', 'ai92', 'ai95']
-          : ['metan', 'propan', 'ai92', 'ai95'].includes(
-                String(stepDelta.fuelCode),
-              )
+          ? [...ALL_FUEL_CODES]
+          : ALL_FUEL_CODES.includes(String(stepDelta.fuelCode) as FuelCode)
             ? [stepDelta.fuelCode as FuelCode]
             : [];
       for (const code of targetFuels) {
@@ -2153,10 +2149,37 @@ async function startServer() {
     const auth = requireVerifiedDriver(req, res);
     if (!auth) return;
     const { db, user } = auth;
-    const { fullName, carModel, plateNumber, preferredFuel } = req.body ?? {};
+    const { fullName, phone, avatarUrl, carModel, plateNumber, preferredFuel } =
+      req.body ?? {};
 
     if (typeof fullName === 'string' && fullName.trim().length >= 2) {
-      user.fullName = fullName.trim();
+      user.fullName = fullName.trim().slice(0, 80);
+    }
+    if (typeof phone === 'string' && phone.trim().length > 0) {
+      const cleanPhone = formatUzbekPhone(phone);
+      if (!validateUzbekPhone(cleanPhone)) {
+        return res
+          .status(400)
+          .json({ error: 'Введите номер телефона в формате +998 XX XXX XX XX' });
+      }
+      user.phone = cleanPhone;
+    }
+    if (avatarUrl === null || avatarUrl === '') {
+      user.avatarUrl = null;
+    } else if (typeof avatarUrl === 'string') {
+      const trimmedAvatar = avatarUrl.trim();
+      const isValidDataImage =
+        /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(
+          trimmedAvatar,
+        ) && trimmedAvatar.length <= 450_000;
+      const isValidHttps =
+        /^https:\/\/[^\s]+$/i.test(trimmedAvatar) && trimmedAvatar.length <= 1024;
+      if (!isValidDataImage && !isValidHttps) {
+        return res.status(400).json({
+          error: 'Некорректный формат фото профиля (допустимы PNG/JPG/WEBP до 300 КБ)',
+        });
+      }
+      user.avatarUrl = trimmedAvatar;
     }
     if (typeof carModel === 'string' && carModel.trim().length >= 2) {
       user.carModel = carModel.trim();
@@ -2168,13 +2191,8 @@ async function startServer() {
       }
       user.plateNumber = normalized;
     }
-    if (
-      preferredFuel === 'metan' ||
-      preferredFuel === 'propan' ||
-      preferredFuel === 'ai92' ||
-      preferredFuel === 'ai95'
-    ) {
-      user.preferredFuel = preferredFuel;
+    if (ALL_FUEL_CODES.includes(preferredFuel as FuelCode)) {
+      user.preferredFuel = preferredFuel as FuelCode;
     }
 
     const vehicles = getDriverVehicles(user);
@@ -2214,13 +2232,9 @@ async function startServer() {
         error: 'Некорректный госномер Узбекистана (пример: 01 A 777 AA)',
       });
     }
-    const fuel: FuelCode =
-      preferredFuel === 'metan' ||
-      preferredFuel === 'propan' ||
-      preferredFuel === 'ai92' ||
-      preferredFuel === 'ai95'
-        ? preferredFuel
-        : 'metan';
+    const fuel: FuelCode = ALL_FUEL_CODES.includes(preferredFuel as FuelCode)
+      ? (preferredFuel as FuelCode)
+      : 'metan';
 
     const existing = getDriverVehicles(user);
     const shouldBeDefault = Boolean(makeDefault);

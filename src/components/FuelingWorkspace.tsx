@@ -28,6 +28,7 @@ import {
 import { createFuelOrder, setDefaultVehicle } from '../api/client';
 import { useMusicPlayer } from '../lib/musicContext';
 import {
+  ALL_FUEL_CODES,
   buildGoogleMapsDirectionsUrl,
   calculateFuelOrderQuote,
   calculateFullTankAmount,
@@ -253,8 +254,13 @@ export function FuelingWorkspace({
   const pickCompatibleFuel = useCallback(
     (desired: FuelCode, st: FuelStation | undefined): FuelCode => {
       if (!vehicleFuelProfile.supportsGas && (desired === 'metan' || desired === 'propan')) {
+        if (st?.prices[vehicleFuelProfile.recommendedFuel]) {
+          return vehicleFuelProfile.recommendedFuel;
+        }
         if (st?.prices.ai95) return 'ai95';
         if (st?.prices.ai92) return 'ai92';
+        if (st?.prices.ai80) return 'ai80';
+        if (st?.prices.dt) return 'dt';
         return vehicleFuelProfile.recommendedFuel;
       }
       if (
@@ -268,7 +274,7 @@ export function FuelingWorkspace({
         return vehicleFuelProfile.recommendedFuel;
       }
       if (st && !st.prices[desired]) {
-        const fallback = (['ai95', 'ai92', 'metan', 'propan'] as FuelCode[]).find(
+        const fallback = ALL_FUEL_CODES.find(
           (c) =>
             Boolean(st.prices[c]) &&
             (vehicleFuelProfile.supportsGas || (c !== 'metan' && c !== 'propan')),
@@ -1175,23 +1181,23 @@ export function FuelingWorkspace({
                 type="button"
                 data-testid="toggle-fuel-route-map"
                 onClick={() => setIsMapOpen(!isMapOpen)}
-                className={`dz-focus inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
+                className={`dz-focus box-border inline-flex max-w-full items-center justify-center gap-1.5 overflow-hidden rounded-lg border px-3 py-1.5 text-[11px] font-semibold transition-colors ${
                   isMapOpen
                     ? 'border-[var(--dz-primary)] bg-[var(--dz-primary)] text-white'
                     : 'border-[var(--dz-border)] bg-[var(--dz-surface)] text-[var(--dz-primary)] dark:text-[#60A5FA] hover:bg-[var(--dz-surface-tint)]'
                 }`}
               >
-                <MapIcon className="h-3 w-3" aria-hidden="true" />
-                <span>{isMapOpen ? t.hideRouteMapBtn : t.showRouteMapBtn}</span>
+                <MapIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span className="min-w-0 truncate whitespace-nowrap">{isMapOpen ? t.hideRouteMapBtn : t.showRouteMapBtn}</span>
               </button>
 
               {onOpenStationsMap && (
                 <button
                   type="button"
                   onClick={() => onOpenStationsMap(fuelCode)}
-                  className="dz-focus rounded-lg border border-[var(--dz-border)] bg-[var(--dz-surface)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--dz-ink-secondary)] hover:border-[var(--dz-primary)] hover:text-[var(--dz-primary)]"
+                  className="dz-focus box-border inline-flex max-w-full items-center justify-center overflow-hidden rounded-lg border border-[var(--dz-border)] bg-[var(--dz-surface)] px-3 py-1.5 text-[11px] font-semibold text-[var(--dz-ink-secondary)] hover:border-[var(--dz-primary)] hover:text-[var(--dz-primary)]"
                 >
-                  {t.findNearestOnMapBtn}
+                  <span className="min-w-0 truncate whitespace-nowrap">{t.findNearestOnMapBtn}</span>
                 </button>
               )}
             </div>
@@ -1414,10 +1420,10 @@ export function FuelingWorkspace({
                     })}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="dz-focus inline-flex items-center gap-1.5 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--dz-primary)] hover:border-[var(--dz-primary)]"
+                    className="dz-focus box-border inline-flex max-w-full items-center justify-center gap-1.5 overflow-hidden rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--dz-primary)] hover:border-[var(--dz-primary)]"
                   >
-                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{t.openGoogleMapsBtn}</span>
+                    <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span className="min-w-0 truncate whitespace-nowrap">{t.openGoogleMapsBtn}</span>
                   </a>
                 )}
               </div>
@@ -1804,8 +1810,8 @@ export function FuelingWorkspace({
             />
           </div>
 
-          <div className="mt-2.5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-            {(['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]).map((code) => {
+          <div className="mt-2.5 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+            {ALL_FUEL_CODES.map((code) => {
               const price = station.prices[code];
               const snap = station.priceSnapshots?.[code];
               const fuelEnabled = isFuelEnabledOnStation(station, code);

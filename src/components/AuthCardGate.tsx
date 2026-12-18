@@ -25,6 +25,7 @@ import {
   verifySmsCodeWithServer,
 } from '../api/client';
 import {
+  ALL_FUEL_CODES,
   CAR_MODEL_SUGGESTIONS,
   detectCardNetwork,
   formatCardNumberInput,
@@ -759,8 +760,8 @@ export function AuthCardGate({
                     <span className="block text-sm font-semibold text-[var(--dz-ink)]">
                       {t.preferredFuelLabel}
                     </span>
-                    <div className="mt-1.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                      {(['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]).map(
+                    <div className="mt-1.5 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                      {ALL_FUEL_CODES.map(
                         (code) => {
                           const profile = getVehicleFuelProfile(carModel);
                           const gasBlocked =

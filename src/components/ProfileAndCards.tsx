@@ -1,10 +1,15 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
+  Camera,
   CarFront,
   Check,
   CreditCard,
+  Globe,
   Lock,
+  LogOut,
+  Palette,
   Plus,
   RotateCcw,
   Search,
@@ -29,6 +34,7 @@ import {
   updatePersonalCardDesign,
 } from '../api/client';
 import {
+  ALL_FUEL_CODES,
   canDeleteLinkedCard,
   CAR_MODEL_SUGGESTIONS,
   detectCardNetwork,
@@ -36,6 +42,7 @@ import {
   filterPersonalCardTransactions,
   formatCardNumberInput,
   formatExpiryInput,
+  formatUzbekPhone,
   getDriverVehicles,
   getVehicleFuelProfile,
   normalizeUzbekPlate,
@@ -43,6 +50,7 @@ import {
   validateCardExpiry,
   validateCardNumber,
   validatePersonalCardTopUp,
+  validateUzbekPhone,
   validateUzbekPlate,
 } from '../lib/dezagamiz';
 import {
@@ -50,6 +58,7 @@ import {
   translatePersonName,
   useI18n,
 } from '../lib/i18n';
+import { useTheme } from '../lib/theme';
 import type {
   DriverUser,
   FuelCode,
@@ -61,57 +70,67 @@ import type {
 } from '../types/dezagamiz';
 import { BankCardPreview } from './BankCardPreview';
 import { DezagamizPersonalCardVisual } from './DezagamizPersonalCardVisual';
+import { LanguageSelector } from './LanguageSelector';
+import { ThemeToggle } from './ThemeToggle';
 
-interface ProfileAndCardsProps {
+function getInitials(fullName: string): string {
+  const parts = fullName
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return 'VT';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0] || ''}${parts[1][0] || ''}`.toUpperCase();
+}
+
+async function resizeAvatarImageToDataUrl(file: File): Promise<string> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Image load failed'));
+      el.src = objectUrl;
+    });
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Canvas unavailable');
+    }
+    const minSide = Math.min(img.width, img.height);
+    const sx = (img.width - minSide) / 2;
+    const sy = (img.height - minSide) / 2;
+    ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+    return canvas.toDataURL('image/jpeg', 0.86);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+export interface PersonalCardWalletPanelProps {
   user: DriverUser;
   isGuest?: boolean;
   onUpgradeFromGuest?: () => void;
   onUpdateSession: (payload: SessionPayload) => void;
-  onVehicleSwitched?: (carModel: string, supportedFuels: FuelCode[]) => void;
 }
 
-export function ProfileAndCards({
+export function PersonalCardWalletPanel({
   user,
   isGuest = false,
   onUpgradeFromGuest,
   onUpdateSession,
-  onVehicleSwitched,
-}: ProfileAndCardsProps) {
+}: PersonalCardWalletPanelProps) {
   const {
     t,
     lang,
-    fuelShortLabel,
-    fuelFullLabel,
     formatMoney,
     localizePersonName,
-    localizeCarModel,
-    localizeCardError,
     localizeTopUpError,
   } = useI18n();
-  const [fullName, setFullName] = useState(() => localizePersonName(user.fullName));
-  const [carModel, setCarModel] = useState(() => localizeCarModel(user.carModel));
-  const [plateNumber, setPlateNumber] = useState(user.plateNumber);
-  const [preferredFuel, setPreferredFuel] = useState<FuelCode>(user.preferredFuel);
-  const [profileDirty, setProfileDirty] = useState(false);
-  const [profileMsg, setProfileMsg] = useState<string | null>(null);
-  const [profileErr, setProfileErr] = useState<string | null>(null);
 
-  const [showAddCar, setShowAddCar] = useState(false);
-  const [newCarModel, setNewCarModel] = useState('');
-  const [newCarPlate, setNewCarPlate] = useState('');
-  const [newCarFuel, setNewCarFuel] = useState<FuelCode>('metan');
-
-  const [showAddCard, setShowAddCard] = useState(false);
-  const [cardNumber, setCardNumber] = useState('');
-  const [expiry, setExpiry] = useState('');
-  const [holderName, setHolderName] = useState(() =>
-    localizePersonName(user.fullName).toUpperCase(),
-  );
-  const [cvc, setCvc] = useState('');
-  const [cardErr, setCardErr] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  // Personal dezagamiz Card state
   const [issueTier, setIssueTier] = useState<PersonalCardTier>('prime');
   const [issueStyle, setIssueStyle] = useState<PersonalCardStyle>('cobalt');
   const [issueHolder, setIssueHolder] = useState(() =>
@@ -129,184 +148,8 @@ export function ProfileAndCards({
   );
 
   useEffect(() => {
-    setFullName(translatePersonName(user.fullName, lang));
-    setCarModel(translateCarModel(user.carModel, lang));
-    setPlateNumber(user.plateNumber);
-    setPreferredFuel(user.preferredFuel);
-    setProfileDirty(false);
-    setHolderName(translatePersonName(user.fullName, lang).toUpperCase());
     setIssueHolder(translatePersonName(user.fullName, lang).toUpperCase());
-  }, [user.fullName, user.carModel, user.plateNumber, user.preferredFuel, lang]);
-
-  useEffect(() => {
-    if (!profileDirty) {
-      setFullName(translatePersonName(user.fullName, lang));
-      setCarModel(translateCarModel(user.carModel, lang));
-      setHolderName(translatePersonName(user.fullName, lang).toUpperCase());
-      setIssueHolder(translatePersonName(user.fullName, lang).toUpperCase());
-    }
-  }, [profileDirty, user.fullName, user.carModel, lang]);
-
-  async function handleSaveProfile(e: FormEvent) {
-    e.preventDefault();
-    setProfileMsg(null);
-    setProfileErr(null);
-
-    if (!validateUzbekPlate(plateNumber)) {
-      setProfileErr(t.errEnterUzPlate);
-      return;
-    }
-
-    setBusy(true);
-    try {
-      const payload = await updateDriverProfile({
-        fullName: fullName.trim(),
-        carModel: carModel.trim(),
-        plateNumber: normalizeUzbekPlate(plateNumber),
-        preferredFuel,
-      });
-      onUpdateSession(payload);
-      setProfileDirty(false);
-      setProfileMsg(t.profileUpdatedSuccess);
-    } catch (err) {
-      setProfileErr(err instanceof Error ? err.message : t.profileSaveBtnError);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleAddNewCar(e: FormEvent) {
-    e.preventDefault();
-    setProfileMsg(null);
-    setProfileErr(null);
-
-    if (newCarModel.trim().length < 2) {
-      setProfileErr(t.errEnterCarModel);
-      return;
-    }
-    if (!validateUzbekPlate(newCarPlate)) {
-      setProfileErr(t.errEnterUzPlate);
-      return;
-    }
-
-    setBusy(true);
-    try {
-      const payload = await addDriverVehicle({
-        carModel: newCarModel.trim(),
-        plateNumber: normalizeUzbekPlate(newCarPlate),
-        preferredFuel: newCarFuel,
-        makeDefault: true,
-      });
-      onUpdateSession(payload);
-      const addedCar = payload.user?.carModel || newCarModel.trim();
-      onVehicleSwitched?.(addedCar, getVehicleFuelProfile(addedCar).supportedFuels);
-      setNewCarModel('');
-      setNewCarPlate('');
-      setNewCarFuel('metan');
-      setShowAddCar(false);
-      setProfileMsg(t.carAddedSuccess);
-    } catch (err) {
-      setProfileErr(err instanceof Error ? err.message : t.errAddCarFailed);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleSwitchVehicle(vehicleId: string) {
-    setProfileMsg(null);
-    setProfileErr(null);
-    setBusy(true);
-    try {
-      const payload = await setDefaultVehicle(vehicleId);
-      onUpdateSession(payload);
-      const activeCar = payload.user?.carModel || user.carModel;
-      setProfileMsg(`${t.vehicleSwitchedSuccessMsg} (${localizeCarModel(activeCar)})`);
-      onVehicleSwitched?.(activeCar, getVehicleFuelProfile(activeCar).supportedFuels);
-    } catch (err) {
-      setProfileErr(err instanceof Error ? err.message : t.errSwitchCarProfileFailed);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleDeleteVehicle(vehicleId: string) {
-    setProfileMsg(null);
-    setProfileErr(null);
-    setBusy(true);
-    try {
-      const payload = await deleteDriverVehicle(vehicleId);
-      onUpdateSession(payload);
-    } catch (err) {
-      setProfileErr(err instanceof Error ? err.message : t.errDeleteCarFailed);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleAddCard(e: FormEvent) {
-    e.preventDefault();
-    setCardErr(null);
-
-    const check = validateCardNumber(cardNumber);
-    if (!check.valid) {
-      setCardErr(localizeCardError(check.error));
-      return;
-    }
-    if (!validateCardExpiry(expiry)) {
-      setCardErr(t.errEnterCardExpiry);
-      return;
-    }
-    if (!/^\d{3,4}$/.test(cvc.trim())) {
-      setCardErr(t.errEnterCardCvc);
-      return;
-    }
-
-    setBusy(true);
-    try {
-      const payload = await addLinkedCard({
-        cardNumber,
-        expiry,
-        holderName: holderName.trim().toUpperCase(),
-        cvc: cvc.trim(),
-        makeDefault: true,
-      });
-      onUpdateSession(payload);
-      setCardNumber('');
-      setExpiry('');
-      setCvc('');
-      setShowAddCard(false);
-    } catch (err) {
-      setCardErr(err instanceof Error ? err.message : t.errAddCardFailed);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleSetDefault(cardId: string) {
-    setCardErr(null);
-    setBusy(true);
-    try {
-      const payload = await setDefaultCard(cardId);
-      onUpdateSession(payload);
-    } catch (err) {
-      setCardErr(err instanceof Error ? err.message : t.errSwitchCardFailed);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleDeleteCard(cardId: string) {
-    setCardErr(null);
-    setBusy(true);
-    try {
-      const payload = await deleteLinkedCard(cardId);
-      onUpdateSession(payload);
-    } catch (err) {
-      setCardErr(err instanceof Error ? err.message : t.errDeleteLastCard);
-    } finally {
-      setBusy(false);
-    }
-  }
+  }, [user.fullName, lang]);
 
   async function handleIssuePersonalCard(e: FormEvent) {
     e.preventDefault();
@@ -391,8 +234,6 @@ export function ProfileAndCards({
   }
 
   const defaultCard = user.cards.find((c) => c.isDefault) || user.cards[0];
-  const allowDeleteCard = canDeleteLinkedCard(user.cards);
-  const vehicles = getDriverVehicles(user);
   const personalCard = user.personalCard || null;
   const topUpValidation = validatePersonalCardTopUp(topUpAmountUzs);
   const filteredPersonalTxs = useMemo(
@@ -428,8 +269,7 @@ export function ProfileAndCards({
   ];
 
   return (
-    <div className="space-y-6">
-      {/* Signature Personal Card section */}
+    <>
       <section
         data-testid="personal-card-section"
         className="dz-section-enter rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-card)] sm:p-8"
@@ -517,7 +357,6 @@ export function ProfileAndCards({
             </div>
 
             <div className="space-y-4 lg:col-span-7">
-              {/* Tier selection */}
               <div>
                 <div className="text-xs font-semibold text-[var(--dz-ink-secondary)]">
                   {t.personalCardTierLabel}
@@ -565,7 +404,6 @@ export function ProfileAndCards({
                 </div>
               </div>
 
-              {/* House style finish selection */}
               <div>
                 <div className="text-xs font-semibold text-[var(--dz-ink-secondary)]">
                   {t.personalCardStyleLabel}
@@ -597,7 +435,6 @@ export function ProfileAndCards({
                 </div>
               </div>
 
-              {/* Holder name + Starter balance */}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <label
@@ -673,7 +510,6 @@ export function ProfileAndCards({
             </div>
 
             <div className="space-y-4 lg:col-span-7">
-              {/* Balance + Bonus summary */}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 <div className="rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] p-3.5">
                   <div className="text-[11px] font-medium text-[var(--dz-ink-muted)]">
@@ -711,7 +547,6 @@ export function ProfileAndCards({
                 </div>
               </div>
 
-              {/* Instant top-up form */}
               <form
                 onSubmit={handleTopUpPersonalCard}
                 className="rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] p-4"
@@ -780,7 +615,6 @@ export function ProfileAndCards({
                 )}
               </form>
 
-              {/* Style switch, Tier switch & Freeze toggle */}
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
                   {STYLE_OPTIONS.map((opt) => {
@@ -851,7 +685,6 @@ export function ProfileAndCards({
                 </div>
               </div>
 
-              {/* Personal card transaction history ledger */}
               <div
                 data-testid="personal-card-transactions"
                 className="rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] p-4 space-y-3"
@@ -1075,6 +908,532 @@ export function ProfileAndCards({
           </div>
         )}
       </section>
+
+      {selectedTx && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          data-testid="card-tx-detail-modal"
+          className="dz-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+        >
+          <div className="dz-modal-card w-full max-w-md rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-2xl">
+            <div className="flex items-center justify-between gap-3 border-b border-[var(--dz-border)] pb-3">
+              <h2 className="font-display text-base font-bold text-[var(--dz-ink)]">
+                {t.operationModalTitle}
+              </h2>
+              <button
+                type="button"
+                aria-label={t.closeAria}
+                onClick={() => setSelectedTx(null)}
+                className="dz-focus flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--dz-border)] text-[var(--dz-ink-secondary)] hover:bg-[var(--dz-surface-subtle)]"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <dl className="mt-4 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-[var(--dz-ink-secondary)]">ID</dt>
+                <dd className="font-mono-tabular font-semibold text-[var(--dz-ink)]">
+                  {selectedTx.id}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-[var(--dz-ink-secondary)]">{t.operationStatusLabel}</dt>
+                <dd>
+                  <span className="rounded-md bg-[var(--dz-success-bg)] px-2 py-0.5 font-semibold text-[var(--dz-success)]">
+                    {selectedTx.type === 'payment'
+                      ? t.operationStatusCompleted
+                      : t.operationStatusCredited}
+                  </span>
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-[var(--dz-ink-secondary)]">{t.operationDateTimeLabel}</dt>
+                <dd className="font-mono-tabular font-medium text-[var(--dz-ink)]">
+                  {new Date(selectedTx.createdAt).toLocaleString(
+                    lang === 'en'
+                      ? 'en-GB'
+                      : lang === 'uz'
+                        ? 'uz-UZ'
+                        : lang === 'tr'
+                          ? 'tr-TR'
+                          : lang === 'kk'
+                            ? 'kk-KZ'
+                            : 'ru-RU',
+                    {
+                      day: '2-digit',
+                      month: '2-digit',
+                      year: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    },
+                  )}
+                </dd>
+              </div>
+              {selectedTx.receiptCode && (
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-[var(--dz-ink-secondary)]">{t.receiptBtn}</dt>
+                  <dd className="font-mono-tabular font-bold text-[var(--dz-primary)]">
+                    {selectedTx.receiptCode}
+                  </dd>
+                </div>
+              )}
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-[var(--dz-ink-secondary)]">{t.personalCardTxTitle}</dt>
+                <dd className="text-right font-semibold text-[var(--dz-ink)]">
+                  {selectedTx.stationName || selectedTx.description}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-[var(--dz-ink-secondary)]">{t.historyColAmount}</dt>
+                <dd
+                  className={`font-mono-tabular text-sm font-extrabold ${
+                    selectedTx.amountUzs >= 0
+                      ? 'text-[var(--dz-success)]'
+                      : 'text-[var(--dz-ink)]'
+                  }`}
+                >
+                  {selectedTx.amountUzs >= 0
+                    ? `+${formatMoney(selectedTx.amountUzs)}`
+                    : `-${formatMoney(Math.abs(selectedTx.amountUzs))}`}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-3 border-t border-[var(--dz-border)] pt-2.5">
+                <dt className="text-[var(--dz-ink-secondary)]">{t.operationBalanceAfterLabel}</dt>
+                <dd className="font-mono-tabular font-bold text-[var(--dz-primary)]">
+                  {formatMoney(selectedTx.balanceAfterUzs)}
+                </dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+interface ProfileAndCardsProps {
+  user: DriverUser;
+  isGuest?: boolean;
+  onUpgradeFromGuest?: () => void;
+  onUpdateSession: (payload: SessionPayload) => void;
+  onVehicleSwitched?: (carModel: string, supportedFuels: FuelCode[]) => void;
+  mode?: 'full' | 'wallet_only' | 'account_only';
+  onBack?: () => void;
+  onLogout?: () => void;
+}
+
+export function ProfileAndCards({
+  user,
+  isGuest = false,
+  onUpgradeFromGuest,
+  onUpdateSession,
+  onVehicleSwitched,
+  mode = 'account_only',
+  onBack,
+  onLogout,
+}: ProfileAndCardsProps) {
+  const {
+    t,
+    lang,
+    fuelShortLabel,
+    fuelFullLabel,
+    localizePersonName,
+    localizeCarModel,
+    localizeCardError,
+  } = useI18n();
+  const { isDark } = useTheme();
+  const [fullName, setFullName] = useState(() => localizePersonName(user.fullName));
+  const [phoneInput, setPhoneInput] = useState(user.phone);
+  const [carModel, setCarModel] = useState(() => localizeCarModel(user.carModel));
+  const [plateNumber, setPlateNumber] = useState(user.plateNumber);
+  const [preferredFuel, setPreferredFuel] = useState<FuelCode>(user.preferredFuel);
+  const [profileDirty, setProfileDirty] = useState(false);
+  const [profileMsg, setProfileMsg] = useState<string | null>(null);
+  const [profileErr, setProfileErr] = useState<string | null>(null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const avatarFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [showAddCar, setShowAddCar] = useState(false);
+  const [newCarModel, setNewCarModel] = useState('');
+  const [newCarPlate, setNewCarPlate] = useState('');
+  const [newCarFuel, setNewCarFuel] = useState<FuelCode>('metan');
+
+  const [showAddCard, setShowAddCard] = useState(false);
+  const [cardNumber, setCardNumber] = useState('');
+  const [expiry, setExpiry] = useState('');
+  const [holderName, setHolderName] = useState(() =>
+    localizePersonName(user.fullName).toUpperCase(),
+  );
+  const [cvc, setCvc] = useState('');
+  const [cardErr, setCardErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setFullName(translatePersonName(user.fullName, lang));
+    setPhoneInput(user.phone);
+    setCarModel(translateCarModel(user.carModel, lang));
+    setPlateNumber(user.plateNumber);
+    setPreferredFuel(user.preferredFuel);
+    setProfileDirty(false);
+    setHolderName(translatePersonName(user.fullName, lang).toUpperCase());
+  }, [user.fullName, user.phone, user.carModel, user.plateNumber, user.preferredFuel, lang]);
+
+  useEffect(() => {
+    if (!profileDirty) {
+      setFullName(translatePersonName(user.fullName, lang));
+      setPhoneInput(user.phone);
+      setCarModel(translateCarModel(user.carModel, lang));
+      setHolderName(translatePersonName(user.fullName, lang).toUpperCase());
+    }
+  }, [profileDirty, user.fullName, user.phone, user.carModel, lang]);
+
+  async function handleSaveProfile(e: FormEvent) {
+    e.preventDefault();
+    setProfileMsg(null);
+    setProfileErr(null);
+
+    if (fullName.trim().length < 2) {
+      setProfileErr(t.errEnterFullName);
+      return;
+    }
+    if (!validateUzbekPhone(phoneInput)) {
+      setProfileErr(t.errEnterUzPhone);
+      return;
+    }
+    if (!validateUzbekPlate(plateNumber)) {
+      setProfileErr(t.errEnterUzPlate);
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const payload = await updateDriverProfile({
+        fullName: fullName.trim(),
+        phone: formatUzbekPhone(phoneInput),
+        carModel: carModel.trim(),
+        plateNumber: normalizeUzbekPlate(plateNumber),
+        preferredFuel,
+      });
+      onUpdateSession(payload);
+      setProfileDirty(false);
+      setProfileMsg(t.profileUpdatedSuccess);
+    } catch (err) {
+      setProfileErr(err instanceof Error ? err.message : t.profileSaveBtnError);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAvatarFileChange(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setProfileMsg(null);
+    setProfileErr(null);
+    setAvatarBusy(true);
+    try {
+      const dataUrl = await resizeAvatarImageToDataUrl(file);
+      const payload = await updateDriverProfile({ avatarUrl: dataUrl });
+      onUpdateSession(payload);
+      setProfileMsg(t.profileUpdatedSuccess);
+    } catch (err) {
+      setProfileErr(err instanceof Error ? err.message : t.profileSaveBtnError);
+    } finally {
+      setAvatarBusy(false);
+    }
+  }
+
+  async function handleRemoveAvatar() {
+    setProfileMsg(null);
+    setProfileErr(null);
+    setAvatarBusy(true);
+    try {
+      const payload = await updateDriverProfile({ avatarUrl: null });
+      onUpdateSession(payload);
+      setProfileMsg(t.profileUpdatedSuccess);
+    } catch (err) {
+      setProfileErr(err instanceof Error ? err.message : t.profileSaveBtnError);
+    } finally {
+      setAvatarBusy(false);
+    }
+  }
+
+  async function handleAddNewCar(e: FormEvent) {
+    e.preventDefault();
+    setProfileMsg(null);
+    setProfileErr(null);
+
+    if (newCarModel.trim().length < 2) {
+      setProfileErr(t.errEnterCarModel);
+      return;
+    }
+    if (!validateUzbekPlate(newCarPlate)) {
+      setProfileErr(t.errEnterUzPlate);
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const payload = await addDriverVehicle({
+        carModel: newCarModel.trim(),
+        plateNumber: normalizeUzbekPlate(newCarPlate),
+        preferredFuel: newCarFuel,
+        makeDefault: true,
+      });
+      onUpdateSession(payload);
+      const addedCar = payload.user?.carModel || newCarModel.trim();
+      onVehicleSwitched?.(addedCar, getVehicleFuelProfile(addedCar).supportedFuels);
+      setNewCarModel('');
+      setNewCarPlate('');
+      setNewCarFuel('metan');
+      setShowAddCar(false);
+      setProfileMsg(t.carAddedSuccess);
+    } catch (err) {
+      setProfileErr(err instanceof Error ? err.message : t.errAddCarFailed);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSwitchVehicle(vehicleId: string) {
+    setProfileMsg(null);
+    setProfileErr(null);
+    setBusy(true);
+    try {
+      const payload = await setDefaultVehicle(vehicleId);
+      onUpdateSession(payload);
+      const activeCar = payload.user?.carModel || user.carModel;
+      setProfileMsg(`${t.vehicleSwitchedSuccessMsg} (${localizeCarModel(activeCar)})`);
+      onVehicleSwitched?.(activeCar, getVehicleFuelProfile(activeCar).supportedFuels);
+    } catch (err) {
+      setProfileErr(err instanceof Error ? err.message : t.errSwitchCarProfileFailed);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDeleteVehicle(vehicleId: string) {
+    setProfileMsg(null);
+    setProfileErr(null);
+    setBusy(true);
+    try {
+      const payload = await deleteDriverVehicle(vehicleId);
+      onUpdateSession(payload);
+    } catch (err) {
+      setProfileErr(err instanceof Error ? err.message : t.errDeleteCarFailed);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAddCard(e: FormEvent) {
+    e.preventDefault();
+    setCardErr(null);
+
+    const check = validateCardNumber(cardNumber);
+    if (!check.valid) {
+      setCardErr(localizeCardError(check.error));
+      return;
+    }
+    if (!validateCardExpiry(expiry)) {
+      setCardErr(t.errEnterCardExpiry);
+      return;
+    }
+    if (!/^\d{3,4}$/.test(cvc.trim())) {
+      setCardErr(t.errEnterCardCvc);
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const payload = await addLinkedCard({
+        cardNumber,
+        expiry,
+        holderName: holderName.trim().toUpperCase(),
+        cvc: cvc.trim(),
+        makeDefault: true,
+      });
+      onUpdateSession(payload);
+      setCardNumber('');
+      setExpiry('');
+      setCvc('');
+      setShowAddCard(false);
+    } catch (err) {
+      setCardErr(err instanceof Error ? err.message : t.errAddCardFailed);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSetDefault(cardId: string) {
+    setCardErr(null);
+    setBusy(true);
+    try {
+      const payload = await setDefaultCard(cardId);
+      onUpdateSession(payload);
+    } catch (err) {
+      setCardErr(err instanceof Error ? err.message : t.errSwitchCardFailed);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDeleteCard(cardId: string) {
+    setCardErr(null);
+    setBusy(true);
+    try {
+      const payload = await deleteLinkedCard(cardId);
+      onUpdateSession(payload);
+    } catch (err) {
+      setCardErr(err instanceof Error ? err.message : t.errDeleteLastCard);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const defaultCard = user.cards.find((c) => c.isDefault) || user.cards[0];
+  const allowDeleteCard = canDeleteLinkedCard(user.cards);
+  const vehicles = getDriverVehicles(user);
+
+  if (mode === 'wallet_only') {
+    return (
+      <PersonalCardWalletPanel
+        user={user}
+        isGuest={isGuest}
+        onUpgradeFromGuest={onUpgradeFromGuest}
+        onUpdateSession={onUpdateSession}
+      />
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Account Screen Header with Back Button + Circular Avatar Photo + Summary */}
+      <section
+        data-testid="account-header-card"
+        className="dz-section-enter rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-5 shadow-[var(--dz-shadow-card)] sm:p-7"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--dz-border)] pb-4">
+          <div className="flex items-center gap-3">
+            {onBack && (
+              <button
+                type="button"
+                data-testid="account-back-btn"
+                onClick={onBack}
+                className="dz-focus inline-flex h-10 items-center gap-1.5 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-bg)] px-3.5 text-xs font-semibold text-[var(--dz-ink)] transition-colors hover:border-[var(--dz-primary)] hover:text-[var(--dz-primary)]"
+              >
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                <span>{t.accountBackBtn}</span>
+              </button>
+            )}
+            <div>
+              <div className="text-xs font-semibold text-[var(--dz-primary)]">
+                {t.accountScreenEyebrow}
+              </div>
+              <h1 className="font-display text-xl font-bold text-[var(--dz-ink)] sm:text-2xl">
+                {t.accountScreenTitle}
+              </h1>
+            </div>
+          </div>
+
+          {onLogout && (
+            <button
+              type="button"
+              data-testid="account-logout-top-btn"
+              onClick={onLogout}
+              className="dz-focus inline-flex h-10 items-center gap-2 rounded-xl border border-[#F5C2C2] dark:border-[#7A2830] bg-[var(--dz-danger-bg)] px-4 text-xs font-semibold text-[var(--dz-danger)] transition-opacity hover:opacity-90 whitespace-nowrap"
+            >
+              <LogOut className="h-4 w-4" aria-hidden="true" />
+              <span>{t.logout}</span>
+            </button>
+          )}
+        </div>
+
+        <div className="mt-5 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-4">
+            <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-full border-2 border-[var(--dz-primary)]/35 bg-[var(--dz-surface-tint)] shadow-sm">
+              {user.avatarUrl ? (
+                <img
+                  data-testid="account-avatar-image"
+                  src={user.avatarUrl}
+                  alt={localizePersonName(user.fullName)}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <span
+                  data-testid="account-avatar-initials"
+                  className="flex h-full w-full items-center justify-center font-display text-xl font-extrabold text-[var(--dz-primary)] dark:text-[#60A5FA]"
+                >
+                  {getInitials(localizePersonName(user.fullName))}
+                </span>
+              )}
+            </div>
+
+            <div className="min-w-0">
+              <div className="truncate font-display text-lg font-bold text-[var(--dz-ink)] sm:text-xl">
+                {localizePersonName(user.fullName)}
+              </div>
+              <div className="mt-0.5 font-mono-tabular text-xs font-medium text-[var(--dz-ink-secondary)]">
+                {user.phone}
+              </div>
+              <div className="mt-1 inline-flex items-center gap-1.5 rounded-lg bg-[var(--dz-surface-subtle)] px-2.5 py-1 text-xs font-semibold text-[var(--dz-ink)]">
+                <CarFront className="h-3.5 w-3.5 text-[var(--dz-primary)]" aria-hidden="true" />
+                <span className="truncate">
+                  {localizeCarModel(user.carModel)} · {user.plateNumber}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-col items-start gap-2 sm:items-end">
+            <input
+              ref={avatarFileInputRef}
+              data-testid="account-photo-input"
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              onChange={(e) => void handleAvatarFileChange(e)}
+              className="hidden"
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid="account-upload-photo-btn"
+                disabled={avatarBusy}
+                onClick={() => avatarFileInputRef.current?.click()}
+                className="dz-focus inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--dz-primary)] px-4 text-xs font-semibold text-white transition-colors hover:bg-[var(--dz-primary-hover)] disabled:opacity-60 whitespace-nowrap"
+              >
+                <Camera className="h-4 w-4" aria-hidden="true" />
+                <span>{t.accountChangePhotoBtn}</span>
+              </button>
+              {user.avatarUrl && (
+                <button
+                  type="button"
+                  data-testid="account-remove-photo-btn"
+                  disabled={avatarBusy}
+                  onClick={() => void handleRemoveAvatar()}
+                  className="dz-focus inline-flex h-10 items-center gap-1.5 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-3.5 text-xs font-semibold text-[var(--dz-ink-secondary)] transition-colors hover:border-[#F5C2C2] hover:bg-[var(--dz-danger-bg)] hover:text-[var(--dz-danger)] disabled:opacity-60 whitespace-nowrap"
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{t.accountRemovePhotoBtn}</span>
+                </button>
+              )}
+            </div>
+            <p className="text-[11px] text-[var(--dz-ink-muted)]">
+              {t.accountPhotoHint}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {mode === 'full' && (
+        <PersonalCardWalletPanel
+          user={user}
+          isGuest={isGuest}
+          onUpgradeFromGuest={onUpgradeFromGuest}
+          onUpdateSession={onUpdateSession}
+        />
+      )}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
       {/* Linked cards column */}
@@ -1417,7 +1776,7 @@ export function ProfileAndCards({
                   }}
                   className="dz-focus mt-1 h-10 w-full rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-3 text-sm font-medium text-[var(--dz-ink)]"
                 >
-                  {(['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]).map((code) => (
+                  {ALL_FUEL_CODES.map((code) => (
                     <option key={code} value={code}>
                       {fuelShortLabel(code)}
                     </option>
@@ -1511,11 +1870,20 @@ export function ProfileAndCards({
             </label>
             <input
               id="prof-phone"
-              type="text"
-              disabled
-              value={user.phone}
-              className="mt-1 h-11 w-full rounded-xl border border-[var(--dz-border)] bg-[var(--dz-bg)] px-3.5 font-mono-tabular text-sm text-[var(--dz-ink-muted)]"
+              data-testid="prof-phone-input"
+              type="tel"
+              required
+              value={phoneInput}
+              onChange={(e) => {
+                setProfileDirty(true);
+                setPhoneInput(formatUzbekPhone(e.target.value));
+              }}
+              placeholder="+998 90 123 45 67"
+              className="dz-focus mt-1 h-11 w-full rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-3.5 font-mono-tabular text-sm text-[var(--dz-ink)]"
             />
+            <p className="mt-1 text-[11px] text-[var(--dz-ink-muted)]">
+              {t.accountPhoneEditableHint}
+            </p>
           </div>
 
           <div>
@@ -1611,7 +1979,7 @@ export function ProfileAndCards({
               }}
               className="dz-focus mt-1 h-11 w-full rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-3.5 text-sm font-medium text-[var(--dz-ink)]"
             >
-              {(['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]).map((code) => (
+              {ALL_FUEL_CODES.map((code) => (
                 <option key={code} value={code}>
                   {fuelFullLabel(code)}
                 </option>
@@ -1630,114 +1998,69 @@ export function ProfileAndCards({
 
           <button
             type="submit"
+            data-testid="account-save-profile-btn"
             disabled={busy}
             className="dz-focus flex h-11 w-full items-center justify-center rounded-xl border border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] text-sm font-semibold text-[var(--dz-primary)] dark:text-[#60A5FA] transition-colors hover:bg-[var(--dz-primary)]/15 disabled:opacity-60"
           >
-            {t.saveCarData}
+            {t.accountSaveProfileBtn}
           </button>
         </form>
       </section>
       </div>
 
-      {selectedTx && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          data-testid="card-tx-detail-modal"
-          className="dz-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
-        >
-          <div className="dz-modal-card w-full max-w-md rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-2xl">
-            <div className="flex items-center justify-between gap-3 border-b border-[var(--dz-border)] pb-3">
-              <h2 className="font-display text-base font-bold text-[var(--dz-ink)]">
-                {t.operationModalTitle}
-              </h2>
-              <button
-                type="button"
-                aria-label={t.closeAria}
-                onClick={() => setSelectedTx(null)}
-                className="dz-focus flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--dz-border)] text-[var(--dz-ink-secondary)] hover:bg-[var(--dz-surface-subtle)]"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
+      {/* Language & Theme Settings Card */}
+      <section
+        data-testid="account-settings-section"
+        className="dz-section-enter rounded-2xl border border-[var(--dz-border)] bg-[var(--dz-surface)] p-6 shadow-[var(--dz-shadow-sm)] sm:p-7"
+      >
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="font-display text-lg font-bold text-[var(--dz-ink)]">
+              {t.accountSettingsTitle}
+            </h2>
+            {onLogout && (
+              <p className="mt-1 text-xs text-[var(--dz-ink-secondary)]">
+                {t.accountLogoutSectionHint}
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] px-3 py-2">
+              <Globe className="h-4 w-4 text-[var(--dz-primary)]" aria-hidden="true" />
+              <span className="text-xs font-semibold text-[var(--dz-ink-secondary)]">
+                {t.accountLanguageLabel}:
+              </span>
+              <LanguageSelector />
             </div>
-            <dl className="mt-4 space-y-2.5 text-xs">
-              <div className="flex items-center justify-between gap-3">
-                <dt className="text-[var(--dz-ink-secondary)]">ID</dt>
-                <dd className="font-mono-tabular font-semibold text-[var(--dz-ink)]">
-                  {selectedTx.id}
-                </dd>
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <dt className="text-[var(--dz-ink-secondary)]">{t.operationStatusLabel}</dt>
-                <dd>
-                  <span className="rounded-md bg-[var(--dz-success-bg)] px-2 py-0.5 font-semibold text-[var(--dz-success)]">
-                    {selectedTx.type === 'payment'
-                      ? t.operationStatusCompleted
-                      : t.operationStatusCredited}
-                  </span>
-                </dd>
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <dt className="text-[var(--dz-ink-secondary)]">{t.operationDateTimeLabel}</dt>
-                <dd className="font-mono-tabular font-medium text-[var(--dz-ink)]">
-                  {new Date(selectedTx.createdAt).toLocaleString(
-                    lang === 'en'
-                      ? 'en-GB'
-                      : lang === 'uz'
-                        ? 'uz-UZ'
-                        : lang === 'tr'
-                          ? 'tr-TR'
-                          : lang === 'kk'
-                            ? 'kk-KZ'
-                            : 'ru-RU',
-                    {
-                      day: '2-digit',
-                      month: '2-digit',
-                      year: 'numeric',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    },
-                  )}
-                </dd>
-              </div>
-              {selectedTx.receiptCode && (
-                <div className="flex items-center justify-between gap-3">
-                  <dt className="text-[var(--dz-ink-secondary)]">{t.receiptBtn}</dt>
-                  <dd className="font-mono-tabular font-bold text-[var(--dz-primary)]">
-                    {selectedTx.receiptCode}
-                  </dd>
-                </div>
-              )}
-              <div className="flex items-center justify-between gap-3">
-                <dt className="text-[var(--dz-ink-secondary)]">{t.personalCardTxTitle}</dt>
-                <dd className="text-right font-semibold text-[var(--dz-ink)]">
-                  {selectedTx.stationName || selectedTx.description}
-                </dd>
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <dt className="text-[var(--dz-ink-secondary)]">{t.historyColAmount}</dt>
-                <dd
-                  className={`font-mono-tabular text-sm font-extrabold ${
-                    selectedTx.amountUzs >= 0
-                      ? 'text-[var(--dz-success)]'
-                      : 'text-[var(--dz-ink)]'
-                  }`}
-                >
-                  {selectedTx.amountUzs >= 0
-                    ? `+${formatMoney(selectedTx.amountUzs)}`
-                    : `-${formatMoney(Math.abs(selectedTx.amountUzs))}`}
-                </dd>
-              </div>
-              <div className="flex items-center justify-between gap-3 border-t border-[var(--dz-border)] pt-2.5">
-                <dt className="text-[var(--dz-ink-secondary)]">{t.operationBalanceAfterLabel}</dt>
-                <dd className="font-mono-tabular font-bold text-[var(--dz-primary)]">
-                  {formatMoney(selectedTx.balanceAfterUzs)}
-                </dd>
-              </div>
-            </dl>
+
+            <div className="flex items-center gap-2 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] px-3 py-2">
+              <Palette className="h-4 w-4 text-[var(--dz-primary)]" aria-hidden="true" />
+              <span className="text-xs font-semibold text-[var(--dz-ink-secondary)]">
+                {t.accountThemeLabel} ({isDark ? t.accountThemeDarkName : t.accountThemeLightName}):
+              </span>
+              <ThemeToggle />
+            </div>
           </div>
         </div>
-      )}
+
+        {onLogout && (
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--dz-border)] pt-4">
+            <span className="text-xs text-[var(--dz-ink-muted)]">
+              {user.phone}
+            </span>
+            <button
+              type="button"
+              data-testid="account-logout-btn"
+              onClick={onLogout}
+              className="dz-focus inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-[#F5C2C2] dark:border-[#7A2830] bg-[var(--dz-danger-bg)] px-5 text-xs font-bold text-[var(--dz-danger)] transition-opacity hover:opacity-90 whitespace-nowrap"
+            >
+              <LogOut className="h-4 w-4" aria-hidden="true" />
+              <span>{t.logout}</span>
+            </button>
+          </div>
+        )}
+      </section>
     </div>
   );
 }

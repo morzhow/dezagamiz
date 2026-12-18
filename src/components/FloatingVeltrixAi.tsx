@@ -333,7 +333,7 @@ export function FloatingVeltrixAi({
                     {text}
 
                     {!isUser && msg.actions && msg.actions.length > 0 && (
-                      <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-[var(--dz-border)] pt-2">
+                      <div className="mt-2.5 flex min-w-0 flex-wrap gap-1.5 border-t border-[var(--dz-border)] pt-2">
                         {msg.actions.map((act, idx) => {
                           if (act.type === 'select_station') {
                             const isRoute = act.actionKind === 'route';
@@ -343,7 +343,7 @@ export function FloatingVeltrixAi({
                                 type="button"
                                 data-testid={`floating-ai-action-${act.actionKind || 'station'}-${act.stationId}`}
                                 onClick={() => handleActionClick(act)}
-                                className={`dz-focus inline-flex min-h-[32px] items-center gap-1.5 rounded-xl px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                                className={`dz-focus box-border inline-flex min-h-[34px] max-w-full items-center justify-center gap-1.5 overflow-hidden rounded-xl px-3 py-1.5 text-[11px] font-semibold leading-tight transition-colors ${
                                   isRoute
                                     ? 'bg-[var(--dz-primary)] text-white hover:bg-[var(--dz-primary-hover)]'
                                     : 'border border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] text-[var(--dz-primary)] hover:bg-[var(--dz-primary)] hover:text-white'
@@ -351,16 +351,16 @@ export function FloatingVeltrixAi({
                               >
                                 {isRoute ? (
                                   <Navigation
-                                    className="h-3 w-3"
+                                    className="h-3 w-3 shrink-0"
                                     aria-hidden="true"
                                   />
                                 ) : (
                                   <MapPin
-                                    className="h-3 w-3"
+                                    className="h-3 w-3 shrink-0"
                                     aria-hidden="true"
                                   />
                                 )}
-                                <span>
+                                <span className="min-w-0 truncate whitespace-nowrap">
                                   {act.label ||
                                     localizeStationName(
                                       act.stationId,
@@ -377,9 +377,9 @@ export function FloatingVeltrixAi({
                                 key={`f-nav-${act.view}-${idx}`}
                                 type="button"
                                 onClick={() => handleActionClick(act)}
-                                className="dz-focus inline-flex min-h-[32px] items-center gap-1 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] px-2.5 py-1 text-[11px] font-semibold text-[var(--dz-ink)] hover:border-[var(--dz-primary)] hover:text-[var(--dz-primary)]"
+                                className="dz-focus box-border inline-flex min-h-[34px] max-w-full items-center justify-center gap-1.5 overflow-hidden rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface-subtle)] px-3 py-1.5 text-[11px] font-semibold leading-tight text-[var(--dz-ink)] hover:border-[var(--dz-primary)] hover:text-[var(--dz-primary)]"
                               >
-                                <span>{act.label || act.view}</span>
+                                <span className="min-w-0 truncate whitespace-nowrap">{act.label || act.view}</span>
                               </button>
                             );
                           }

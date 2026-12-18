@@ -13,6 +13,7 @@ import {
 import { fetchServerDrivingRoute } from '../api/client';
 import {
   accuracyMetersToPixels,
+  ALL_FUEL_CODES,
   buildGoogleMapsDirectionsUrl,
   computeFitBoundsViewport,
   formatCoordinates,
@@ -577,13 +578,9 @@ export function InteractiveFallbackMap({
   );
 
   const popupFuelCode: FuelCode =
-    fuelFilter !== 'all' && popupStation?.prices[fuelFilter]
+    (fuelFilter !== 'all' && popupStation?.prices[fuelFilter]
       ? fuelFilter
-      : popupStation?.prices.metan
-        ? 'metan'
-        : popupStation?.prices.propan
-          ? 'propan'
-          : 'ai92';
+      : ALL_FUEL_CODES.find((c) => Boolean(popupStation?.prices[c]))) ?? 'metan';
 
   const externalMapsUrl =
     targetStation &&
@@ -921,17 +918,13 @@ export function InteractiveFallbackMap({
         const isBusy = station.operationalStatus === 'busy';
 
         const displayFuel: FuelCode =
-          fuelFilter !== 'all' &&
+          (fuelFilter !== 'all' &&
           station.prices[fuelFilter] &&
           isFuelEnabledOnStation(station, fuelFilter)
             ? fuelFilter
-            : station.prices.metan && isFuelEnabledOnStation(station, 'metan')
-              ? 'metan'
-              : station.prices.propan && isFuelEnabledOnStation(station, 'propan')
-                ? 'propan'
-                : station.prices.ai92
-                  ? 'ai92'
-                  : 'ai95';
+            : ALL_FUEL_CODES.find(
+                (c) => Boolean(station.prices[c]) && isFuelEnabledOnStation(station, c),
+              ) || ALL_FUEL_CODES.find((c) => Boolean(station.prices[c]))) ?? 'metan';
         const priceVal = station.prices[displayFuel];
         const snap = station.priceSnapshots?.[displayFuel];
         const deltaUzs = snap?.deltaUzs ?? 0;
@@ -1099,7 +1092,7 @@ export function InteractiveFallbackMap({
             />
           </div>
           <div className="mt-1.5 grid grid-cols-2 gap-1.5">
-            {(['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]).map((code) => {
+            {ALL_FUEL_CODES.map((code) => {
               const price = popupStation.prices[code];
               if (!price) return null;
               const enabled = isFuelEnabledOnStation(popupStation, code);
@@ -1157,10 +1150,10 @@ export function InteractiveFallbackMap({
                   fuelFilter !== 'all' ? fuelFilter : undefined,
                 )
               }
-              className="dz-focus inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[var(--dz-primary)] px-2.5 text-xs font-semibold text-white hover:bg-[var(--dz-primary-hover)] disabled:opacity-50"
+              className="dz-focus box-border inline-flex min-h-[36px] min-w-0 max-w-full flex-1 items-center justify-center gap-1.5 overflow-hidden rounded-xl bg-[var(--dz-primary)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--dz-primary-hover)] disabled:opacity-50"
             >
-              <Navigation className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{t.refuelHereBtn}</span>
+              <Navigation className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 truncate whitespace-nowrap">{t.refuelHereBtn}</span>
             </button>
             {typeof popupStation.lat === 'number' && typeof popupStation.lng === 'number' && (
               <a
@@ -1172,10 +1165,10 @@ export function InteractiveFallbackMap({
                 rel="noopener noreferrer"
                 data-testid="fallback-popup-gmaps-btn"
                 title={t.openGoogleMapsBtn}
-                className="dz-focus inline-flex h-9 items-center justify-center gap-1 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-2.5 text-[11px] font-semibold text-[var(--dz-ink)] hover:border-[var(--dz-primary)] hover:text-[var(--dz-primary)] whitespace-nowrap"
+                className="dz-focus box-border inline-flex min-h-[36px] max-w-full shrink-0 items-center justify-center gap-1.5 overflow-hidden rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-3 py-1.5 text-[11px] font-semibold text-[var(--dz-ink)] hover:border-[var(--dz-primary)] hover:text-[var(--dz-primary)]"
               >
-                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{t.openGoogleMapsBtn}</span>
+                <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="min-w-0 truncate whitespace-nowrap">{t.openGoogleMapsBtn}</span>
               </a>
             )}
             {onOpen360 && (
@@ -1183,10 +1176,10 @@ export function InteractiveFallbackMap({
                 type="button"
                 data-testid="fallback-popup-360-btn"
                 onClick={() => onOpen360(popupStation)}
-                className="dz-focus inline-flex h-9 items-center justify-center gap-1 rounded-xl border border-[var(--dz-primary)]/40 bg-[var(--dz-surface-tint)] px-2.5 text-xs font-bold text-[var(--dz-primary)] dark:text-[#60A5FA] hover:bg-[var(--dz-primary)]/15"
+                className="dz-focus box-border inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1 rounded-xl border border-[var(--dz-primary)]/40 bg-[var(--dz-surface-tint)] px-2.5 py-1.5 text-xs font-bold text-[var(--dz-primary)] dark:text-[#60A5FA] hover:bg-[var(--dz-primary)]/15"
                 title={t.mapView360Btn}
               >
-                <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+                <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>360°</span>
               </button>
             )}

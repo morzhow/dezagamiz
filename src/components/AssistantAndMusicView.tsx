@@ -744,7 +744,7 @@ export function AssistantAndMusicView({
                     {displayText}
 
                     {!isUser && msg.actions && msg.actions.length > 0 && (
-                      <div className="mt-3 flex flex-wrap gap-2 border-t border-[var(--dz-border)] pt-2.5">
+                      <div className="mt-3 flex min-w-0 flex-wrap gap-2 border-t border-[var(--dz-border)] pt-2.5">
                         {msg.actions.map((act, idx) => {
                           if (act.type === 'select_station') {
                             const isRoute = act.actionKind === 'route';
@@ -759,18 +759,18 @@ export function AssistantAndMusicView({
                                     act.navigateTo || (isRoute ? 'fuel' : 'stations'),
                                   )
                                 }
-                                className={`dz-focus inline-flex min-h-[36px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
+                                className={`dz-focus box-border inline-flex min-h-[36px] max-w-full items-center justify-center gap-2 overflow-hidden rounded-xl px-3.5 py-1.5 text-xs font-semibold leading-tight transition-colors ${
                                   isRoute
                                     ? 'bg-[var(--dz-primary)] text-white hover:bg-[var(--dz-primary-hover)]'
                                     : 'border border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] text-[var(--dz-primary)] hover:bg-[var(--dz-primary)] hover:text-white'
                                 }`}
                               >
                                 {isRoute ? (
-                                  <Navigation className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <Navigation className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                                 ) : (
-                                  <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                                 )}
-                                <span>
+                                <span className="min-w-0 truncate whitespace-nowrap">
                                   {act.label ||
                                     localizeStationName(act.stationId, act.stationName) ||
                                     t.assistantActionOpenStation}
@@ -785,9 +785,9 @@ export function AssistantAndMusicView({
                                 type="button"
                                 data-testid={`ai-nav-btn-${act.view}`}
                                 onClick={() => onNavigateView?.(act.view)}
-                                className="dz-focus inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] px-3 py-1.5 text-xs font-semibold text-[var(--dz-primary)] hover:bg-[var(--dz-primary)] hover:text-white transition-colors"
+                                className="dz-focus box-border inline-flex min-h-[36px] max-w-full items-center justify-center gap-1.5 overflow-hidden rounded-xl border border-[var(--dz-primary)] bg-[var(--dz-surface-tint)] px-3.5 py-1.5 text-xs font-semibold leading-tight text-[var(--dz-primary)] hover:bg-[var(--dz-primary)] hover:text-white transition-colors"
                               >
-                                <span>
+                                <span className="min-w-0 truncate whitespace-nowrap">
                                   {t.assistantActionGoTo} {act.label || viewSectionLabel(act.view)}
                                 </span>
                               </button>

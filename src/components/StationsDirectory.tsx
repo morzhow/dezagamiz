@@ -25,6 +25,7 @@ import {
 import { PegmanIcon } from './PegmanControl';
 import { geocodeAddressQuery } from '../api/client';
 import {
+  ALL_FUEL_CODES,
   buildGoogleMapsDirectionsUrl,
   calculateFuelVolume,
   compareBestVsBusyNearest,
@@ -109,17 +110,13 @@ interface StationsDirectoryProps {
   lastPriceUpdateAt?: number;
   cityCenterNonce?: number;
   stationFocusRequest?: { stationId: string; nonce: number } | null;
+  favoriteIds?: string[];
+  onToggleFavorite?: (stationId: string) => void;
 }
 
 const CITY_FILTERS: readonly StationCityFilter[] = ['all', ...STATION_CITIES];
-type QuickFuelTab = 'all' | 'metan' | 'propan' | 'ai92' | 'ai95';
-const QUICK_FUEL_TABS: readonly QuickFuelTab[] = [
-  'all',
-  'metan',
-  'propan',
-  'ai92',
-  'ai95',
-];
+type QuickFuelTab = 'all' | FuelCode;
+const QUICK_FUEL_TABS: readonly QuickFuelTab[] = ['all', ...ALL_FUEL_CODES];
 
 const QUICK_ORIGIN_PRESETS: {
   id: string;
@@ -200,6 +197,8 @@ export function StationsDirectory({
   lastPriceUpdateAt,
   cityCenterNonce = 0,
   stationFocusRequest = null,
+  favoriteIds: controlledFavoriteIds,
+  onToggleFavorite: onToggleFavoriteProp,
 }: StationsDirectoryProps) {
   const {
     t,
@@ -215,10 +214,12 @@ export function StationsDirectory({
   } = useI18n();
   const [sortMode, setSortMode] = useState<StationSortMode>('best_nearby');
   const [searchQuery, setSearchQuery] = useState('');
-  const [favoriteIds, setFavoriteIds] = useState<string[]>(() =>
+  const [internalFavoriteIds, setInternalFavoriteIds] = useState<string[]>(() =>
     loadFavoriteStationIds(),
   );
+  const favoriteIds = controlledFavoriteIds ?? internalFavoriteIds;
   const [onlyFavorites, setOnlyFavorites] = useState(false);
+  const [onlyOpenNow, setOnlyOpenNow] = useState(false);
   const [onlyNoQueue, setOnlyNoQueue] = useState(false);
   const [onlyFreeBays, setOnlyFreeBays] = useState(false);
   const [presetBusyId, setPresetBusyId] = useState<string | null>(null);
@@ -266,7 +267,11 @@ export function StationsDirectory({
   }, [driverLocation?.isLive, driverLocation?.updatedAt]);
 
   function handleToggleFavorite(stationId: string) {
-    setFavoriteIds((prev) => {
+    if (onToggleFavoriteProp) {
+      onToggleFavoriteProp(stationId);
+      return;
+    }
+    setInternalFavoriteIds((prev) => {
       const next = toggleFavoriteStationId(prev, stationId);
       saveFavoriteStationIds(next);
       return next;
@@ -318,6 +323,7 @@ export function StationsDirectory({
         onlyNoQueue,
         onlyFreeBays,
         onlyFavorites,
+        onlyOpenNow,
         localizedTextById,
       }),
     [
@@ -331,6 +337,7 @@ export function StationsDirectory({
       onlyNoQueue,
       onlyFreeBays,
       onlyFavorites,
+      onlyOpenNow,
       localizedTextById,
     ],
   );
@@ -338,6 +345,7 @@ export function StationsDirectory({
   const hasActiveSearchOrFilter =
     searchQuery.trim().length > 0 ||
     fuelFilter !== 'all' ||
+    onlyOpenNow ||
     onlyNoQueue ||
     onlyFreeBays ||
     onlyFavorites ||
@@ -346,6 +354,7 @@ export function StationsDirectory({
   const hasActiveResultNarrowing =
     searchQuery.trim().length > 0 ||
     fuelFilter !== 'all' ||
+    onlyOpenNow ||
     onlyNoQueue ||
     onlyFreeBays ||
     onlyFavorites;
@@ -362,13 +371,14 @@ export function StationsDirectory({
   const filterFocusKey = useMemo(
     () =>
       hasActiveSearchOrFilter
-        ? `${searchQuery.trim().toLowerCase()}|${selectedCity}|${fuelFilter}|${onlyNoQueue}|${onlyFreeBays}|${onlyFavorites}|${sortMode}|${topMatchedStationIds.join(',')}`
+        ? `${searchQuery.trim().toLowerCase()}|${selectedCity}|${fuelFilter}|${onlyOpenNow}|${onlyNoQueue}|${onlyFreeBays}|${onlyFavorites}|${sortMode}|${topMatchedStationIds.join(',')}`
         : '',
     [
       hasActiveSearchOrFilter,
       searchQuery,
       selectedCity,
       fuelFilter,
+      onlyOpenNow,
       onlyNoQueue,
       onlyFreeBays,
       onlyFavorites,
@@ -399,7 +409,7 @@ export function StationsDirectory({
 
   // Sync route target to top-matched / nearest station when query/filter/sort/city/mode changes, while respecting manual picks across live GPS ticks
   useEffect(() => {
-    const autoResetKey = `${searchQuery.trim().toLowerCase()}|${activeQuickFuelTab}|${onlyNoQueue}|${onlyFreeBays}|${onlyFavorites}|${sortMode}|${selectedCity}|${locationMode}`;
+    const autoResetKey = `${searchQuery.trim().toLowerCase()}|${activeQuickFuelTab}|${onlyOpenNow}|${onlyNoQueue}|${onlyFreeBays}|${onlyFavorites}|${sortMode}|${selectedCity}|${locationMode}`;
     if (lastAutoResetKeyRef.current !== autoResetKey) {
       lastAutoResetKeyRef.current = autoResetKey;
       manualRouteTargetRef.current = false;
@@ -424,6 +434,7 @@ export function StationsDirectory({
     recommendedNearest?.id,
     searchQuery,
     activeQuickFuelTab,
+    onlyOpenNow,
     onlyNoQueue,
     onlyFreeBays,
     onlyFavorites,
@@ -526,11 +537,7 @@ export function StationsDirectory({
   const targetFuelCode: FuelCode =
     fuelFilter !== 'all' && activeTargetStation?.prices[fuelFilter]
       ? fuelFilter
-      : activeTargetStation?.prices.metan
-        ? 'metan'
-        : activeTargetStation?.prices.propan
-          ? 'propan'
-          : 'ai92';
+      : ALL_FUEL_CODES.find((c) => Boolean(activeTargetStation?.prices[c])) ?? 'metan';
 
   const activeTargetLat =
     activeTargetStation && typeof activeTargetStation.lat === 'number'
@@ -655,6 +662,7 @@ export function StationsDirectory({
             data-testid="reset-station-filters-btn"
             onClick={() => {
               setSearchQuery('');
+              setOnlyOpenNow(false);
               setOnlyFavorites(false);
               setOnlyNoQueue(false);
               setOnlyFreeBays(false);
@@ -844,7 +852,7 @@ export function StationsDirectory({
                   </div>
 
                   <div className="mt-4 divide-y divide-[var(--dz-border)] border-t border-[var(--dz-border)]">
-                    {(['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]).map(
+                    {ALL_FUEL_CODES.map(
                       (code) => {
                         const price = station.prices[code];
                         if (!price) return null;
@@ -896,17 +904,13 @@ export function StationsDirectory({
 
                   {(() => {
                     const previewFuel: FuelCode =
-                      fuelFilter !== 'all' &&
+                      (fuelFilter !== 'all' &&
                       station.prices[fuelFilter] &&
                       isFuelEnabledOnStation(station, fuelFilter)
                         ? fuelFilter
-                        : station.prices.metan && isFuelEnabledOnStation(station, 'metan')
-                          ? 'metan'
-                          : station.prices.propan && isFuelEnabledOnStation(station, 'propan')
-                            ? 'propan'
-                            : station.prices.ai92
-                              ? 'ai92'
-                              : 'ai95';
+                        : ALL_FUEL_CODES.find(
+                            (c) => Boolean(station.prices[c]) && isFuelEnabledOnStation(station, c),
+                          )) ?? 'metan';
                     const previewPrice = station.prices[previewFuel];
                     if (!previewPrice || !isFuelEnabledOnStation(station, previewFuel)) {
                       return null;
@@ -952,17 +956,17 @@ export function StationsDirectory({
                   })()}
                 </div>
 
-                <div className="mt-5 flex flex-wrap gap-2">
+                <div className="mt-5 flex min-w-0 flex-wrap items-stretch gap-2">
                   <button
                     type="button"
                     onClick={() => handleFocusStationRoute(station.id)}
-                    className={`dz-focus flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors ${
+                    className={`dz-focus box-border inline-flex min-h-[40px] max-w-full shrink-0 items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold leading-tight transition-colors whitespace-nowrap ${
                       isTarget
                         ? 'border-[var(--dz-success)]/50 bg-[var(--dz-success-bg)] text-[var(--dz-success)]'
                         : 'border-[var(--dz-border)] bg-[var(--dz-surface)] text-[var(--dz-ink)] hover:border-[var(--dz-primary)]'
                     }`}
                   >
-                    <RouteIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                    <RouteIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     <span>{t.routeDistanceLabel}</span>
                   </button>
 
@@ -976,9 +980,9 @@ export function StationsDirectory({
                       rel="noopener noreferrer"
                       aria-label={`${t.openGoogleMapsBtn}: ${localizeStationName(station.id, station.name)}`}
                       title={t.openGoogleMapsBtn}
-                      className="dz-focus flex h-10 shrink-0 items-center justify-center gap-1 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-2.5 text-xs font-semibold text-[var(--dz-ink)] transition-colors hover:border-[var(--dz-primary)] hover:text-[var(--dz-primary)]"
+                      className="dz-focus box-border inline-flex min-h-[40px] max-w-full shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-3 py-2 text-xs font-semibold leading-tight text-[var(--dz-ink)] transition-colors hover:border-[var(--dz-primary)] hover:text-[var(--dz-primary)] whitespace-nowrap"
                     >
-                      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                      <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       <span className="sr-only sm:not-sr-only">Maps</span>
                     </a>
                   )}
@@ -994,16 +998,16 @@ export function StationsDirectory({
                           : undefined,
                       )
                     }
-                    className={`dz-focus flex h-10 min-w-[120px] flex-1 items-center justify-center gap-1.5 rounded-xl text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm ${
+                    className={`dz-focus box-border inline-flex min-h-[40px] min-w-0 max-w-full flex-1 basis-[170px] items-center justify-center gap-2 overflow-hidden rounded-xl px-3.5 py-2 text-xs font-semibold leading-tight transition-colors disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm ${
                       isSelected
                         ? 'bg-[var(--dz-surface-tint)] text-[var(--dz-primary)] dark:text-[#60A5FA] hover:bg-[var(--dz-primary)]/15'
                         : 'bg-[var(--dz-primary)] text-white hover:bg-[var(--dz-primary-hover)]'
                     }`}
                   >
-                    <span>
+                    <span className="min-w-0 truncate whitespace-nowrap">
                       {isSelected ? t.goToFueling : t.chooseStation}
                     </span>
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
                   </button>
                 </div>
               </article>
@@ -1183,6 +1187,23 @@ export function StationsDirectory({
 
               <button
                 type="button"
+                data-testid="filter-open-now-toggle"
+                aria-pressed={onlyOpenNow}
+                onClick={() => {
+                  manualRouteTargetRef.current = false;
+                  setOnlyOpenNow((prev) => !prev);
+                }}
+                className={`dz-focus min-h-[38px] rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all duration-200 whitespace-nowrap ${
+                  onlyOpenNow
+                    ? 'border-[var(--dz-success)]/50 bg-[var(--dz-success-bg)] text-[var(--dz-success)]'
+                    : 'border-[var(--dz-border)] bg-[var(--dz-bg)] text-[var(--dz-ink-secondary)] hover:border-[var(--dz-primary)] hover:text-[var(--dz-ink)]'
+                }`}
+              >
+                {t.filterOpenNowToggle}
+              </button>
+
+              <button
+                type="button"
                 data-testid="filter-no-queue-toggle"
                 aria-pressed={onlyNoQueue}
                 onClick={() => {
@@ -1242,72 +1263,39 @@ export function StationsDirectory({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Sort Mode: Best Nearby, Nearest, Cheapest, Favorites */}
+            {/* Sort Mode: Cheapest, Most Expensive, Nearest, Popular, Best Nearby, Favorites */}
             <div
               role="group"
               aria-label={t.sortBestNearbyLabel}
               className="flex flex-wrap items-center gap-1 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-bg)] p-1"
             >
-              <button
-                type="button"
-                data-testid="sort-mode-best_nearby"
-                onClick={() => {
-                  manualRouteTargetRef.current = false;
-                  setSortMode('best_nearby');
-                }}
-                className={`dz-focus rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
-                  sortMode === 'best_nearby'
-                    ? 'bg-[var(--dz-primary)] text-white'
-                    : 'text-[var(--dz-ink-secondary)] hover:text-[var(--dz-ink)]'
-                }`}
-              >
-                {t.sortBestNearbyLabel}
-              </button>
-              <button
-                type="button"
-                data-testid="sort-mode-nearest"
-                onClick={() => {
-                  manualRouteTargetRef.current = false;
-                  setSortMode('nearest');
-                }}
-                className={`dz-focus rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
-                  sortMode === 'nearest'
-                    ? 'bg-[var(--dz-primary)] text-white'
-                    : 'text-[var(--dz-ink-secondary)] hover:text-[var(--dz-ink)]'
-                }`}
-              >
-                {t.sortNearestLabel}
-              </button>
-              <button
-                type="button"
-                data-testid="sort-mode-cheapest"
-                onClick={() => {
-                  manualRouteTargetRef.current = false;
-                  setSortMode('cheapest');
-                }}
-                className={`dz-focus rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
-                  sortMode === 'cheapest'
-                    ? 'bg-[var(--dz-primary)] text-white'
-                    : 'text-[var(--dz-ink-secondary)] hover:text-[var(--dz-ink)]'
-                }`}
-              >
-                {t.sortCheapestLabel}
-              </button>
-              <button
-                type="button"
-                data-testid="sort-mode-favorites"
-                onClick={() => {
-                  manualRouteTargetRef.current = false;
-                  setSortMode('favorites');
-                }}
-                className={`dz-focus rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
-                  sortMode === 'favorites'
-                    ? 'bg-[var(--dz-primary)] text-white'
-                    : 'text-[var(--dz-ink-secondary)] hover:text-[var(--dz-ink)]'
-                }`}
-              >
-                {t.sortFavoritesLabel}
-              </button>
+              {(
+                [
+                  { id: 'cheapest', label: t.sortCheapestLabel },
+                  { id: 'most_expensive', label: t.sortMostExpensiveLabel },
+                  { id: 'nearest', label: t.sortNearestLabel },
+                  { id: 'popular', label: t.sortPopularLabel },
+                  { id: 'best_nearby', label: t.sortBestNearbyLabel },
+                  { id: 'favorites', label: t.sortFavoritesLabel },
+                ] as { id: StationSortMode; label: string }[]
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  data-testid={`sort-mode-${opt.id}`}
+                  onClick={() => {
+                    manualRouteTargetRef.current = false;
+                    setSortMode(opt.id);
+                  }}
+                  className={`dz-focus rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
+                    sortMode === opt.id
+                      ? 'bg-[var(--dz-primary)] text-white'
+                      : 'text-[var(--dz-ink-secondary)] hover:text-[var(--dz-ink)]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
 
             {geoPermission === 'granted' && (
@@ -1807,7 +1795,7 @@ export function StationsDirectory({
                 />
 
                 <div className="grid grid-cols-2 gap-2">
-                  {(['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]).map((code) => {
+                  {ALL_FUEL_CODES.map((code) => {
                     const price = activeTargetStation.prices[code];
                     if (!price) return null;
                     const enabled = isFuelEnabledOnStation(activeTargetStation, code);
@@ -1978,10 +1966,10 @@ export function StationsDirectory({
                       fuelFilter !== 'all' ? fuelFilter : undefined,
                     )
                   }
-                  className="dz-focus group flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[var(--dz-primary)] px-4 text-sm font-bold text-white hover:bg-[var(--dz-primary-hover)] hover:shadow-md hover:shadow-[var(--dz-primary)]/20"
+                  className="dz-focus box-border group inline-flex min-h-[44px] w-full max-w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-[var(--dz-primary)] px-4 py-2 text-xs font-bold leading-tight text-white hover:bg-[var(--dz-primary-hover)] hover:shadow-md hover:shadow-[var(--dz-primary)]/20 sm:text-sm"
                 >
-                  <span>{t.refuelHereBtn}</span>
-                  <ArrowRight className="h-4 w-4 transition-transform duration-150 group-hover:translate-x-1" aria-hidden="true" />
+                  <span className="min-w-0 truncate whitespace-nowrap">{t.refuelHereBtn}</span>
+                  <ArrowRight className="h-4 w-4 shrink-0 transition-transform duration-150 group-hover:translate-x-1" aria-hidden="true" />
                 </button>
 
                 {hasValidTargetCoords && (
@@ -1999,10 +1987,10 @@ export function StationsDirectory({
                           block: 'start',
                         });
                       }}
-                      className="dz-focus flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--dz-primary)]/40 bg-[var(--dz-surface-tint)] px-3 text-xs font-bold text-[var(--dz-primary)] dark:text-[#60A5FA] transition-colors hover:bg-[var(--dz-primary)]/15"
+                      className="dz-focus box-border inline-flex min-h-[40px] w-full max-w-full items-center justify-center gap-2 overflow-hidden rounded-xl border border-[var(--dz-primary)]/40 bg-[var(--dz-surface-tint)] px-3 py-2 text-xs font-bold leading-tight text-[var(--dz-primary)] dark:text-[#60A5FA] transition-colors hover:bg-[var(--dz-primary)]/15"
                     >
-                      <PegmanIcon variant="badge" className="h-4 w-4" />
-                      <span>{t.mapView360Btn}</span>
+                      <PegmanIcon variant="badge" className="h-4 w-4 shrink-0" />
+                      <span className="min-w-0 truncate whitespace-nowrap">{t.mapView360Btn}</span>
                     </button>
 
                     <a
@@ -2012,10 +2000,11 @@ export function StationsDirectory({
                       })}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="dz-focus flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-3 text-xs font-semibold text-[var(--dz-ink)] transition-colors hover:border-[var(--dz-primary)] hover:text-[var(--dz-primary)]"
+                      title={t.openGoogleMapsBtn}
+                      className="dz-focus box-border inline-flex min-h-[40px] w-full max-w-full items-center justify-center gap-2 overflow-hidden rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-3 py-2 text-xs font-semibold leading-tight text-[var(--dz-ink)] transition-colors hover:border-[var(--dz-primary)] hover:text-[var(--dz-primary)]"
                     >
-                      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>{t.openGoogleMapsBtn}</span>
+                      <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span className="min-w-0 truncate whitespace-nowrap">{t.openGoogleMapsBtn}</span>
                     </a>
                   </div>
                 )}
@@ -2087,10 +2076,10 @@ export function StationsDirectory({
                 onClick={() =>
                   handleFocusStationRoute(savingsComparison.bestStation.id)
                 }
-                className="dz-focus inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#16A34A] px-4 text-xs font-bold text-white transition-colors hover:bg-[#15803D]"
+                className="dz-focus box-border inline-flex min-h-[40px] w-full max-w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-[#16A34A] px-4 py-2 text-xs font-bold leading-tight text-white transition-colors hover:bg-[#15803D] sm:w-auto sm:text-sm"
               >
-                <Navigation className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{t.stationsSavingsRouteBtn}</span>
+                <Navigation className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="min-w-0 truncate whitespace-nowrap">{t.stationsSavingsRouteBtn}</span>
               </button>
             </div>
           </div>

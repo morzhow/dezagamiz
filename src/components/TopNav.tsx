@@ -8,28 +8,32 @@ import {
   type MutableRefObject,
 } from 'react';
 import {
-  Bot,
   Car,
-  CreditCard,
-  Fuel,
-  History,
   KeyRound,
   LogOut,
   MapPin,
+  ShoppingBag,
   User,
 } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
-import type { AccessRole, AdminProfileRole, AppView } from '../types/dezagamiz';
+import type {
+  AccessRole,
+  AdminProfileRole,
+  AppView,
+  DriverUser,
+} from '../types/dezagamiz';
 import { BrandLogo } from './BrandLogo';
 import { LanguageSelector } from './LanguageSelector';
 import { ThemeToggle } from './ThemeToggle';
 
 interface TopNavProps {
   activeView: AppView;
+  user: DriverUser | null;
   isCreator: boolean;
   creatorRole: AccessRole | null;
   adminProfileRole?: AdminProfileRole | null;
   onSelectView: (view: AppView) => void;
+  onOpenProfile: () => void;
   onSwitchCreatorRole: (role: AccessRole) => void;
   onLogout: () => void;
   onLogoTap?: () => void;
@@ -61,6 +65,16 @@ const INITIAL_INDICATOR_STATE: SlidingIndicatorState = {
   sweepIndex: null,
 };
 
+function getInitials(name: string | undefined | null): string {
+  const parts = (name || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return 'V';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+}
+
 function computeIndicatorRect(
   btn: HTMLButtonElement,
   variant: 'desktop' | 'mobile',
@@ -69,8 +83,8 @@ function computeIndicatorRect(
   const rawWidth = btn.offsetWidth;
   if (variant === 'mobile') {
     const width = Math.min(
-      Math.max(24, rawWidth - 8),
-      Math.max(30, Math.round(rawWidth * 0.56)),
+      Math.max(36, rawWidth - 24),
+      Math.max(44, Math.round(rawWidth * 0.45)),
     );
     const left = rawLeft + Math.round((rawWidth - width) / 2);
     return { left, width };
@@ -195,20 +209,7 @@ function useSlidingNavIndicator(params: {
     prevActiveIndexRef.current = activeIndex;
     hasPositionedRef.current = true;
 
-    if (variant === 'mobile' && tabChanged) {
-      const containerEl = containerRef.current;
-      if (containerEl && containerEl.scrollWidth > containerEl.clientWidth) {
-        rect.btn.scrollIntoView({
-          behavior: 'smooth',
-          inline: 'nearest',
-          block: 'nearest',
-        });
-      }
-    }
-
     if (!tabChanged) {
-      // Snap immediately on first mount, structure switch, or language/layout reflow,
-      // then arm transitions after paint so the next tab click always slides smoothly.
       clearAnimationTimers();
       setState((curr) => {
         if (
@@ -254,7 +255,7 @@ function useSlidingNavIndicator(params: {
     }
 
     const distance = Math.abs(activeIndex - prevIndex);
-    const durationMs = Math.min(460, 260 + distance * 45);
+    const durationMs = Math.min(420, 260 + distance * 45);
 
     setState({
       visible: true,
@@ -265,26 +266,6 @@ function useSlidingNavIndicator(params: {
       isMoving: true,
       sweepIndex: null,
     });
-
-    if (distance > 1) {
-      const step = activeIndex > prevIndex ? 1 : -1;
-      for (let k = 1; k < distance; k += 1) {
-        const intermediateIdx = prevIndex + step * k;
-        const triggerAtMs = Math.round((durationMs * 0.58 * k) / distance);
-        const timerId = window.setTimeout(() => {
-          setState((curr) =>
-            curr.isMoving ? { ...curr, sweepIndex: intermediateIdx } : curr,
-          );
-        }, triggerAtMs);
-        sweepTimersRef.current.push(timerId);
-      }
-      const clearSweepTimer = window.setTimeout(() => {
-        setState((curr) =>
-          curr.isMoving ? { ...curr, sweepIndex: null } : curr,
-        );
-      }, Math.round(durationMs * 0.86));
-      sweepTimersRef.current.push(clearSweepTimer);
-    }
 
     moveEndTimerRef.current = window.setTimeout(() => {
       moveEndTimerRef.current = null;
@@ -298,11 +279,9 @@ function useSlidingNavIndicator(params: {
     activeIndex,
     armTransitionAfterPaint,
     clearAnimationTimers,
-    containerRef,
     measureActiveRect,
     reflowKey,
     structureKey,
-    variant,
   ]);
 
   useEffect(() => {
@@ -392,15 +371,17 @@ function useSlidingNavIndicator(params: {
 
 export function TopNav({
   activeView,
+  user,
   isCreator,
   creatorRole,
   adminProfileRole,
   onSelectView,
+  onOpenProfile,
   onSwitchCreatorRole,
   onLogout,
   onLogoTap,
 }: TopNavProps) {
-  const { t, lang } = useI18n();
+  const { t, lang, localizePersonName } = useI18n();
   const isAdminView = isCreator && creatorRole === 'admin';
   const adminRoleLabel =
     adminProfileRole === 'admin'
@@ -416,25 +397,20 @@ export function TopNav({
       isAdminView
         ? [
             { id: 'creator', label: t.navAdminPanel, mobileLabel: t.navAdminShort },
-            { id: 'stations', label: t.navStations, mobileLabel: t.navStations },
+            { id: 'stations', label: t.navStationsAndPrices, mobileLabel: t.navStationsShort },
           ]
         : [
-            { id: 'fuel', label: t.navFuel, mobileLabel: t.navFuel },
-            { id: 'stations', label: t.navStations, mobileLabel: t.navStations },
-            { id: 'assistant', label: t.navAssistant, mobileLabel: t.navAssistant },
-            { id: 'history', label: t.navHistory, mobileLabel: t.navHistory },
-            { id: 'profile', label: t.navCards, mobileLabel: t.navCardsShort },
+            { id: 'stations', label: t.navStationsAndPrices, mobileLabel: t.navStationsShort },
+            { id: 'fuel', label: t.navPurchaseAndServices, mobileLabel: t.navPurchaseShort },
           ],
     [
       isAdminView,
       t.navAdminPanel,
       t.navAdminShort,
-      t.navAssistant,
-      t.navCards,
-      t.navCardsShort,
-      t.navFuel,
-      t.navHistory,
-      t.navStations,
+      t.navPurchaseAndServices,
+      t.navPurchaseShort,
+      t.navStationsAndPrices,
+      t.navStationsShort,
     ],
   );
   const structureKey = `${isAdminView ? 'admin' : 'driver'}:${navItems.map((i) => i.id).join(',')}`;
@@ -466,13 +442,17 @@ export function TopNav({
     variant: 'mobile',
   });
 
+  const displayName = user?.fullName ? localizePersonName(user.fullName) : 'Veltrix';
+  const initials = getInitials(displayName);
+  const isProfileOpen = activeView === 'profile';
+
   return (
     <>
       <header className="sticky top-0 z-30 border-b border-[var(--dz-border)] bg-[var(--dz-surface)]/95 backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4 sm:h-16 sm:px-6 lg:px-8">
           {/* Zone 1: Brand wordmark + rotating app icon (5 clicks arm hidden Admin entry) */}
           <a
-            href={isAdminView ? '#creator' : '#fuel'}
+            href={isAdminView ? '#creator' : '#stations'}
             data-testid="brand-logo-trigger"
             onClick={(e) => {
               e.preventDefault();
@@ -483,15 +463,14 @@ export function TopNav({
             <BrandLogo />
           </a>
 
-          {/* Zone 2: Clean single-line nav links with continuous sliding track indicator */}
+          {/* Zone 2: Clean two-part segmented section nav with continuous sliding track indicator */}
           <nav
             ref={desktopNavRef}
             aria-label={t.primaryNavAria}
-            className="relative hidden lg:flex h-full items-center gap-3.5 xl:gap-6"
+            className="relative hidden lg:flex h-full items-center gap-6"
           >
-            {navItems.map((item, idx) => {
+            {navItems.map((item) => {
               const isActive = activeView === item.id;
-              const isSwept = desktopIndicator.sweepIndex === idx && !isActive;
               return (
                 <button
                   key={item.id}
@@ -502,15 +481,20 @@ export function TopNav({
                   data-testid={`nav-tab-${item.id}`}
                   aria-current={isActive ? 'page' : undefined}
                   onClick={() => onSelectView(item.id)}
-                  className={`dz-focus relative py-2 text-sm font-semibold transition-colors duration-100 whitespace-nowrap shrink-0 ${
+                  className={`dz-focus relative flex items-center gap-2 py-2 text-sm font-semibold transition-colors duration-100 whitespace-nowrap shrink-0 ${
                     isActive
                       ? 'text-[var(--dz-primary)] dark:text-[#60A5FA]'
-                      : isSwept
-                        ? 'text-[var(--dz-primary-bright)]'
-                        : 'text-[var(--dz-ink-secondary)] hover:text-[var(--dz-ink)]'
+                      : 'text-[var(--dz-ink-secondary)] hover:text-[var(--dz-ink)]'
                   }`}
                 >
-                  {item.label}
+                  {item.id === 'stations' ? (
+                    <MapPin className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  ) : item.id === 'fuel' ? (
+                    <ShoppingBag className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <KeyRound className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  )}
+                  <span>{item.label}</span>
                 </button>
               );
             })}
@@ -546,12 +530,12 @@ export function TopNav({
             </span>
           </nav>
 
-          {/* Zone 3: Theme toggle + Language selector + Role switch (when Creator) + Logout */}
+          {/* Zone 3: Theme + Language + Admin controls (if active) + Circular Account Avatar */}
           <div className="flex items-center gap-2 shrink-0">
             <ThemeToggle compact />
             <LanguageSelector compact />
 
-            {isAdminView && (
+            {isAdminView ? (
               <>
                 <span
                   data-testid="topnav-admin-role-badge"
@@ -568,33 +552,56 @@ export function TopNav({
                   <User className="h-3.5 w-3.5 text-[var(--dz-primary)]" aria-hidden="true" />
                   <span>{t.switchToDriver}</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  aria-label={t.logout}
+                  className="dz-focus inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--dz-ink)] transition-colors hover:bg-[var(--dz-surface-subtle)] whitespace-nowrap shrink-0"
+                >
+                  <LogOut className="h-3.5 w-3.5 text-[var(--dz-primary)]" aria-hidden="true" />
+                  <span className="hidden sm:inline">{t.logout}</span>
+                </button>
               </>
+            ) : (
+              <button
+                type="button"
+                data-testid="header-profile-avatar-btn"
+                aria-label={t.accountAvatarAria}
+                aria-pressed={isProfileOpen}
+                title={displayName}
+                onClick={onOpenProfile}
+                className={`dz-focus group relative flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border transition-all duration-150 sm:h-10 sm:w-10 shrink-0 ${
+                  isProfileOpen
+                    ? 'border-[var(--dz-primary)] ring-2 ring-[var(--dz-primary)]/35 shadow-sm'
+                    : 'border-[var(--dz-border-strong)] hover:border-[var(--dz-primary)]'
+                }`}
+              >
+                {user?.avatarUrl ? (
+                  <img
+                    src={user.avatarUrl}
+                    alt={displayName}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <span className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#2563EB] to-[#1D4ED8] font-display text-xs font-bold tracking-tight text-white sm:text-sm">
+                    {initials}
+                  </span>
+                )}
+              </button>
             )}
-
-            <button
-              type="button"
-              onClick={onLogout}
-              className="dz-focus inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--dz-ink)] transition-colors hover:bg-[var(--dz-surface-subtle)] whitespace-nowrap shrink-0"
-            >
-              <LogOut
-                className="h-3.5 w-3.5 text-[var(--dz-primary)]"
-                aria-hidden="true"
-              />
-              <span className="hidden sm:inline">{t.logout}</span>
-            </button>
           </div>
         </div>
       </header>
 
-      {/* Mobile & tablet bottom tab bar with continuous sliding top track indicator */}
+      {/* Mobile & tablet bottom 2-tab bar with continuous sliding top track indicator */}
       <nav
         ref={mobileNavRef}
         aria-label={t.mobileNavAria}
-        className="fixed bottom-0 left-0 right-0 z-40 flex h-14 items-stretch overflow-x-auto border-t border-[var(--dz-border)] bg-[var(--dz-surface)]/95 backdrop-blur-md lg:hidden"
+        className="fixed bottom-0 left-0 right-0 z-40 flex h-14 items-stretch border-t border-[var(--dz-border)] bg-[var(--dz-surface)]/95 backdrop-blur-md lg:hidden"
       >
         <div
           ref={mobileTrackInnerRef}
-          className="relative flex min-w-full items-stretch"
+          className="relative flex w-full items-stretch"
         >
           {/* Continuous horizontal track rail */}
           <span
@@ -626,21 +633,14 @@ export function TopNav({
             />
           </span>
 
-          {navItems.map((item, idx) => {
+          {navItems.map((item) => {
             const isActive = activeView === item.id;
-            const isSwept = mobileIndicator.sweepIndex === idx && !isActive;
             const Icon =
-              item.id === 'fuel'
-                ? Fuel
-                : item.id === 'stations'
-                  ? MapPin
-                  : item.id === 'assistant'
-                    ? Bot
-                    : item.id === 'history'
-                      ? History
-                      : item.id === 'creator'
-                        ? KeyRound
-                        : CreditCard;
+              item.id === 'stations'
+                ? MapPin
+                : item.id === 'fuel'
+                  ? ShoppingBag
+                  : KeyRound;
             return (
               <button
                 key={item.id}
@@ -651,21 +651,15 @@ export function TopNav({
                 data-testid={`mobile-nav-tab-${item.id}`}
                 aria-current={isActive ? 'page' : undefined}
                 onClick={() => onSelectView(item.id)}
-                className={`dz-focus relative flex min-w-[58px] flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-semibold transition-colors duration-100 ${
+                className={`dz-focus relative flex flex-1 flex-col items-center justify-center gap-0.5 px-2 text-[11px] font-semibold transition-colors duration-100 ${
                   isActive
                     ? 'text-[var(--dz-primary)] dark:text-[#60A5FA]'
-                    : isSwept
-                      ? 'text-[var(--dz-primary-bright)]'
-                      : 'text-[var(--dz-ink-muted)] hover:text-[var(--dz-ink)]'
+                    : 'text-[var(--dz-ink-muted)] hover:text-[var(--dz-ink)]'
                 }`}
               >
                 <Icon
                   className={`h-5 w-5 transition-transform duration-200 ${
-                    isActive
-                      ? 'scale-110'
-                      : isSwept
-                        ? '-translate-y-0.5 scale-105'
-                        : ''
+                    isActive ? 'scale-105' : ''
                   }`}
                   aria-hidden="true"
                 />
@@ -677,7 +671,7 @@ export function TopNav({
             <button
               type="button"
               onClick={() => onSwitchCreatorRole('driver')}
-              className="dz-focus flex min-w-[58px] flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-semibold text-[var(--dz-primary)] transition-colors"
+              className="dz-focus flex flex-1 flex-col items-center justify-center gap-0.5 px-2 text-[11px] font-semibold text-[var(--dz-primary)] transition-colors"
             >
               <User className="h-5 w-5" aria-hidden="true" />
               <span className="truncate max-w-full px-1">{t.navDriverShort}</span>
@@ -690,3 +684,4 @@ export function TopNav({
 }
 
 export { Car };
+

@@ -28,6 +28,15 @@ import type {
   UnifiedOperationItem,
 } from '../types/dezagamiz';
 
+export const ALL_FUEL_CODES: readonly FuelCode[] = [
+  'ai80',
+  'ai92',
+  'ai95',
+  'dt',
+  'metan',
+  'propan',
+];
+
 export const FUEL_META: Record<
   FuelCode,
   { label: string; shortLabel: string; unit: 'м³' | 'л'; pressureLabel?: string }
@@ -44,6 +53,11 @@ export const FUEL_META: Record<
     unit: 'л',
     pressureLabel: '16 бар',
   },
+  ai80: {
+    label: 'Бензин АИ-80',
+    shortLabel: 'АИ-80',
+    unit: 'л',
+  },
   ai92: {
     label: 'Бензин АИ-92',
     shortLabel: 'АИ-92',
@@ -52,6 +66,11 @@ export const FUEL_META: Record<
   ai95: {
     label: 'Бензин АИ-95',
     shortLabel: 'АИ-95',
+    unit: 'л',
+  },
+  dt: {
+    label: 'Дизельное топливо (ДТ)',
+    shortLabel: 'ДТ',
     unit: 'л',
   },
 };
@@ -610,10 +629,36 @@ export function getStationMinPrice(
       ? p
       : Number.POSITIVE_INFINITY;
   }
-  const enabledPrices = (['metan', 'propan', 'ai92', 'ai95'] as FuelCode[])
+  const enabledPrices = ALL_FUEL_CODES
     .filter((code) => isFuelEnabledOnStation(station, code) && typeof station.prices[code] === 'number')
     .map((code) => station.prices[code] as number);
   return enabledPrices.length > 0 ? Math.min(...enabledPrices) : Number.POSITIVE_INFINITY;
+}
+
+export function getStationMaxPrice(
+  station: FuelStation,
+  fuelFilter: FuelCode | 'all' = 'all',
+): number {
+  if (fuelFilter !== 'all') {
+    const p = station.prices[fuelFilter];
+    return typeof p === 'number' && isFuelEnabledOnStation(station, fuelFilter)
+      ? p
+      : 0;
+  }
+  const enabledPrices = ALL_FUEL_CODES
+    .filter((code) => isFuelEnabledOnStation(station, code) && typeof station.prices[code] === 'number')
+    .map((code) => station.prices[code] as number);
+  return enabledPrices.length > 0 ? Math.max(...enabledPrices) : 0;
+}
+
+export function getStationPopularityValue(station: FuelStation): number {
+  const base = typeof station.popularityScore === 'number' ? station.popularityScore : 80;
+  const maxRating =
+    station.attendants.length > 0
+      ? Math.max(...station.attendants.map((a) => a.rating || 4.8))
+      : 4.8;
+  const freeBays = station.bays.filter((b) => b.available).length;
+  return base * 10 + Math.round(maxRating * 20) + freeBays * 3;
 }
 
 const CYR_TO_LATIN: Record<string, string> = {
@@ -662,15 +707,17 @@ const CITY_SEARCH_ALIASES: Record<StationCity, string[]> = {
 const FUEL_SEARCH_ALIASES: Record<FuelCode, string[]> = {
   metan: ['метан', 'metan', 'cng', 'agnks', 'агнкс', 'агткш', 'газ', 'gaz'],
   propan: ['пропан', 'propan', 'lpg', 'газ', 'gaz'],
+  ai80: ['аи80', 'аи 80', 'ai80', 'ai 80', '80', 'бензин', 'benzin', 'petrol'],
   ai92: ['аи92', 'аи 92', 'ai92', 'ai 92', '92', 'бензин', 'benzin', 'petrol'],
   ai95: ['аи95', 'аи 95', 'ai95', 'ai 95', '95', 'бензин', 'benzin', 'petrol'],
+  dt: ['дт', 'дизель', 'дизел', 'dt', 'diesel', 'dizel', 'солярка', 'solyarka'],
 };
 
 export function detectQueryFuelHints(query: string): FuelCode[] {
   const qNorm = normalizeSearchText(query);
   const qLat = toSearchLatin(query);
   const matched: FuelCode[] = [];
-  for (const code of ['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]) {
+  for (const code of ALL_FUEL_CODES) {
     const hit = FUEL_SEARCH_ALIASES[code].some(
       (alias) => qNorm.includes(alias) || qLat.includes(toSearchLatin(alias)),
     );
@@ -724,7 +771,7 @@ export function evaluateStationSearchMatch(
     `${station.address} ${station.formattedAddress || ''} ${station.geocodeQuery || ''} ${extraLocalizedText || ''}`,
   );
 
-  const enabledFuelCodes = (['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]).filter(
+  const enabledFuelCodes = ALL_FUEL_CODES.filter(
     (code) => typeof station.prices[code] === 'number' && isFuelEnabledOnStation(station, code),
   );
   const fuelTokensNorm = enabledFuelCodes.flatMap((c) => FUEL_SEARCH_ALIASES[c]).join(' ');
@@ -871,6 +918,41 @@ export function rankStationsWithMode(
     });
     return ranked;
   }
+  if (sortMode === 'most_expensive') {
+    const ranked = rankStationsByProximity(origin, stations, fuelFilter, vehicleCarModel);
+    ranked.sort((a, b) => {
+      const aMaint = a.operationalStatus === 'maintenance' ? 1 : 0;
+      const bMaint = b.operationalStatus === 'maintenance' ? 1 : 0;
+      if (aMaint !== bMaint) return aMaint - bMaint;
+      if (a.supportsSelectedFuel !== b.supportsSelectedFuel) {
+        return a.supportsSelectedFuel ? -1 : 1;
+      }
+      const priceA = getStationMaxPrice(a, fuelFilter);
+      const priceB = getStationMaxPrice(b, fuelFilter);
+      if (priceA !== priceB) return priceB - priceA;
+      const distA = a.straightDistanceKm ?? a.distanceKm;
+      const distB = b.straightDistanceKm ?? b.distanceKm;
+      return distA - distB;
+    });
+    return ranked;
+  }
+  if (sortMode === 'popular') {
+    const ranked = rankStationsByProximity(origin, stations, fuelFilter, vehicleCarModel);
+    ranked.sort((a, b) => {
+      const aMaint = a.operationalStatus === 'maintenance' ? 1 : 0;
+      const bMaint = b.operationalStatus === 'maintenance' ? 1 : 0;
+      if (aMaint !== bMaint) return aMaint - bMaint;
+      if (a.supportsSelectedFuel !== b.supportsSelectedFuel) {
+        return a.supportsSelectedFuel ? -1 : 1;
+      }
+      const popDiff = getStationPopularityValue(b) - getStationPopularityValue(a);
+      if (popDiff !== 0) return popDiff;
+      const distA = a.straightDistanceKm ?? a.distanceKm;
+      const distB = b.straightDistanceKm ?? b.distanceKm;
+      return distA - distB;
+    });
+    return ranked;
+  }
   if (sortMode === 'favorites') {
     const favSet = new Set(favoriteStationIds);
     const ranked = rankStationsBestNearby(origin, stations, fuelFilter, vehicleCarModel);
@@ -903,6 +985,7 @@ export function searchAndRankStations(params: {
   sortMode?: StationSortMode;
   vehicleCarModel?: string | null;
   favoriteStationIds?: readonly string[];
+  onlyOpenNow?: boolean;
   onlyNoQueue?: boolean;
   onlyFreeBays?: boolean;
   onlyFavorites?: boolean;
@@ -916,6 +999,7 @@ export function searchAndRankStations(params: {
     sortMode = 'best_nearby',
     vehicleCarModel = null,
     favoriteStationIds = [],
+    onlyOpenNow = false,
     onlyNoQueue = false,
     onlyFreeBays = false,
     onlyFavorites = false,
@@ -938,6 +1022,11 @@ export function searchAndRankStations(params: {
     }
     if (onlyFavorites && !favSet.has(st.id)) {
       return false;
+    }
+    if (onlyOpenNow) {
+      if (st.operationalStatus === 'maintenance') {
+        return false;
+      }
     }
     if (onlyNoQueue) {
       const opStatus = st.operationalStatus || 'open';
@@ -1910,6 +1999,10 @@ export function computeBayDisplayCode(
     hash ^= seed.charCodeAt(i);
     hash = Math.imul(hash, 16777619);
   }
+  if (fuelCode === 'ai80') {
+    const suffix = String((hash >>> 0) % 100).padStart(2, '0');
+    return `80${suffix}`;
+  }
   if (fuelCode === 'ai92') {
     const suffix = String((hash >>> 0) % 100).padStart(2, '0');
     return `92${suffix}`;
@@ -1917,6 +2010,10 @@ export function computeBayDisplayCode(
   if (fuelCode === 'ai95') {
     const suffix = String((hash >>> 0) % 100).padStart(2, '0');
     return `95${suffix}`;
+  }
+  if (fuelCode === 'dt') {
+    const suffix = String((hash >>> 0) % 100).padStart(2, '0');
+    return `40${suffix}`;
   }
   const codeNum = 1000 + ((hash >>> 0) % 9000);
   return String(codeNum);
@@ -2032,7 +2129,7 @@ export function getVehicleFuelProfile(carModel: string | null | undefined): Vehi
   if (!raw) {
     return {
       powertrain: 'ice_gbo_ready',
-      supportedFuels: ['metan', 'propan', 'ai92', 'ai95'],
+      supportedFuels: ['metan', 'propan', 'ai80', 'ai92', 'ai95', 'dt'],
       recommendedFuel: 'metan',
       supportsGas: true,
     };
@@ -2052,9 +2149,19 @@ export function getVehicleFuelProfile(carModel: string | null | undefined): Vehi
   if (explicitGasMarker) {
     return {
       powertrain: 'ice_gbo_ready',
-      supportedFuels: ['metan', 'propan', 'ai92', 'ai95'],
+      supportedFuels: ['metan', 'propan', 'ai80', 'ai92', 'ai95'],
       recommendedFuel: raw.includes('пропан') || raw.includes('propan') ? 'propan' : 'metan',
       supportsGas: true,
+    };
+  }
+
+  const dieselPatterns = ['diesel', 'дизель', 'дизел', 'dizel', 'tdi', 'crdi', 'isuzu', 'kamaz', 'man tgx'];
+  if (dieselPatterns.some((p) => raw.includes(p))) {
+    return {
+      powertrain: 'ice_gbo_ready',
+      supportedFuels: ['dt'],
+      recommendedFuel: 'dt',
+      supportsGas: false,
     };
   }
 
@@ -2173,7 +2280,7 @@ export function getVehicleFuelProfile(carModel: string | null | undefined): Vehi
 
   return {
     powertrain: 'ice_gbo_ready',
-    supportedFuels: ['metan', 'propan', 'ai92', 'ai95'],
+    supportedFuels: ['metan', 'propan', 'ai80', 'ai92', 'ai95', 'dt'],
     recommendedFuel: 'metan',
     supportsGas: true,
   };
@@ -2184,8 +2291,10 @@ export type FuelCalcMode = 'amount' | 'volume';
 export const FULL_TANK_VOLUME_BY_FUEL: Record<FuelCode, number> = {
   metan: 45,
   propan: 50,
+  ai80: 45,
   ai92: 45,
   ai95: 45,
+  dt: 55,
 };
 
 export function calculateFullTankAmount(
@@ -2759,8 +2868,10 @@ export const UZBEKISTAN_FUEL_BOUNDS: Record<
 > = {
   metan: { min: 4800, max: 7200 },
   propan: { min: 7400, max: 10800 },
+  ai80: { min: 6800, max: 9600 },
   ai92: { min: 11000, max: 14900 },
   ai95: { min: 15800, max: 20800 },
+  dt: { min: 12800, max: 17500 },
 };
 
 export const MARKET_MODE_FUEL_MULTIPLIERS: Record<
@@ -2770,26 +2881,34 @@ export const MARKET_MODE_FUEL_MULTIPLIERS: Record<
   standard: {
     metan: 1.0,
     propan: 1.0,
+    ai80: 1.0,
     ai92: 1.0,
     ai95: 1.0,
+    dt: 1.0,
   },
   winter_peak: {
     metan: 1.075,
     propan: 1.055,
+    ai80: 1.02,
     ai92: 1.02,
     ai95: 1.025,
+    dt: 1.045,
   },
   night_tariff: {
     metan: 0.955,
     propan: 0.965,
+    ai80: 0.98,
     ai92: 0.98,
     ai95: 0.98,
+    dt: 0.975,
   },
   discount: {
     metan: 0.94,
     propan: 0.95,
+    ai80: 0.96,
     ai92: 0.96,
     ai95: 0.965,
+    dt: 0.955,
   },
 };
 
@@ -2894,7 +3013,7 @@ export function applyDynamicPricingToStations(
     const livePrices: Partial<Record<FuelCode, number>> = {};
     const priceSnapshots: Partial<Record<FuelCode, FuelPriceSnapshot>> = {};
 
-    (['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]).forEach((code) => {
+    ALL_FUEL_CODES.forEach((code) => {
       const base = baselineSource[code];
       if (typeof base !== 'number' || !Number.isFinite(base) || base <= 0) {
         return;

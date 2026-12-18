@@ -571,12 +571,16 @@ export interface TranslationBundle {
   // Fuels & Units
   fuelMetan: string;
   fuelPropan: string;
+  fuelAi80: string;
   fuelAi92: string;
   fuelAi95: string;
+  fuelDt: string;
   fuelMetanFull: string;
   fuelPropanFull: string;
+  fuelAi80Full: string;
   fuelAi92Full: string;
   fuelAi95Full: string;
+  fuelDtFull: string;
   pressure200Bar: string;
   pressure16Bar: string;
   currencyUzs: string;
@@ -892,6 +896,39 @@ export interface TranslationBundle {
   searchPriorityFuelMatchBadge: string;
   searchMatchedResultsTitle: string;
   filterFocusOnMapBtn: string;
+  // Dual-Section Navigation, Extended Sorting, Purchase Hub & Account Screen
+  navStationsAndPrices: string;
+  navStationsShort: string;
+  navPurchaseAndServices: string;
+  navPurchaseShort: string;
+  sortMostExpensiveLabel: string;
+  sortPopularLabel: string;
+  filterOpenNowToggle: string;
+  hubTitle: string;
+  hubSubtitle: string;
+  serviceTabPay: string;
+  serviceTabWallet: string;
+  serviceTabHistory: string;
+  serviceTabFavoritesAndMore: string;
+  favoritesHubTitle: string;
+  favoritesHubSubtitle: string;
+  favoritesHubEmpty: string;
+  favoritesSelectForPayBtn: string;
+  accountAvatarAria: string;
+  accountScreenEyebrow: string;
+  accountScreenTitle: string;
+  accountBackBtn: string;
+  accountChangePhotoBtn: string;
+  accountRemovePhotoBtn: string;
+  accountPhotoHint: string;
+  accountPhoneEditableHint: string;
+  accountSaveProfileBtn: string;
+  accountSettingsTitle: string;
+  accountLanguageLabel: string;
+  accountThemeLabel: string;
+  accountThemeLightName: string;
+  accountThemeDarkName: string;
+  accountLogoutSectionHint: string;
 }
 
 const RU: TranslationBundle = {
@@ -1172,7 +1209,7 @@ const RU: TranslationBundle = {
   allCities: 'Все города',
   allFuels: 'Все виды',
   goToFueling: 'Перейти к заправке',
-  chooseStation: 'Построить маршрут и выбрать',
+  chooseStation: 'Выбрать и маршрут',
   attendantLabel: 'Оператор',
   fuelFilterLabel: 'Выберите нужное топливо',
   useMyGps: 'Моё местоположение (GPS)',
@@ -1186,7 +1223,7 @@ const RU: TranslationBundle = {
   routeEtaLabel: 'В пути',
   routeBuilding: 'Строим маршрут...',
   refuelHereBtn: 'Заправиться здесь',
-  openGoogleMapsBtn: 'Маршрут в Google Maps',
+  openGoogleMapsBtn: 'В Google Maps',
   routeStepsTitle: 'Подсказки маршрута',
   findNearestOnMapBtn: 'Найти ближайшую на карте',
   nearestStationRank: 'Ближайшая',
@@ -1449,12 +1486,16 @@ const RU: TranslationBundle = {
   rotateRightAria: 'Повернуть вправо на 45°',
   fuelMetan: 'Метан',
   fuelPropan: 'Пропан',
+  fuelAi80: 'АИ-80',
   fuelAi92: 'АИ-92',
   fuelAi95: 'АИ-95',
+  fuelDt: 'ДТ',
   fuelMetanFull: 'Метан (CNG)',
   fuelPropanFull: 'Пропан (LPG)',
+  fuelAi80Full: 'Бензин АИ-80',
   fuelAi92Full: 'Бензин АИ-92',
   fuelAi95Full: 'Бензин АИ-95',
+  fuelDtFull: 'Дизель (ДТ)',
   pressure200Bar: '200 бар',
   pressure16Bar: '16 бар',
   currencyUzs: 'сум',
@@ -1781,6 +1822,38 @@ const RU: TranslationBundle = {
   searchPriorityFuelMatchBadge: 'Подходит по топливу',
   searchMatchedResultsTitle: 'Подходящие и похожие станции',
   filterFocusOnMapBtn: 'На карте',
+  navStationsAndPrices: 'Станции и цены',
+  navStationsShort: 'Станции и цены',
+  navPurchaseAndServices: 'Покупка и сервисы',
+  navPurchaseShort: 'Покупка',
+  sortMostExpensiveLabel: 'Самый дорогой',
+  sortPopularLabel: 'Популярные',
+  filterOpenNowToggle: 'Открытые сейчас',
+  hubTitle: 'Покупка и сервисы Veltrix',
+  hubSubtitle: 'Бесконтактная оплата из авто, персональный кошелёк, Soliq-чеки, избранные АГНКС и ИИ-помощник.',
+  serviceTabPay: 'Оплата из авто',
+  serviceTabWallet: 'Кошелёк и бонусы',
+  serviceTabHistory: 'История и чеки',
+  serviceTabFavoritesAndMore: 'Избранное и ИИ',
+  favoritesHubTitle: 'Избранные заправки',
+  favoritesHubSubtitle: 'Быстрый доступ к любимым АЗС и АГТКШ с живыми ценами.',
+  favoritesHubEmpty: 'Отмечайте звёздочкой станции в разделе «Станции и цены» — они появятся здесь.',
+  favoritesSelectForPayBtn: 'Оплатить здесь',
+  accountAvatarAria: 'Открыть профиль и настройки аккаунта',
+  accountScreenEyebrow: 'Аккаунт водителя',
+  accountScreenTitle: 'Профиль и настройки',
+  accountBackBtn: 'Назад',
+  accountChangePhotoBtn: 'Изменить фото',
+  accountRemovePhotoBtn: 'Удалить',
+  accountPhotoHint: 'JPG или PNG · автоматически подгоняется под круглый аватар',
+  accountPhoneEditableHint: 'Контактный номер для чеков и безопасности',
+  accountSaveProfileBtn: 'Сохранить профиль',
+  accountSettingsTitle: 'Язык и тема оформления',
+  accountLanguageLabel: 'Язык приложения',
+  accountThemeLabel: 'Оформление экрана',
+  accountThemeLightName: 'Светлая',
+  accountThemeDarkName: 'Тёмная (Qorong\'i)',
+  accountLogoutSectionHint: 'Выход из текущего аккаунта на этом устройстве',
 };
 
 const UZ: TranslationBundle = {
@@ -2060,7 +2133,7 @@ const UZ: TranslationBundle = {
   allCities: 'Barcha shaharlar',
   allFuels: 'Barcha turlar',
   goToFueling: "Zapravkaga o'tish",
-  chooseStation: "Yo'nalish tuzish va tanlash",
+  chooseStation: 'Tanlash va marshrut',
   attendantLabel: 'Operator',
   fuelFilterLabel: "Kerakli yoqilg'ini tanlang",
   useMyGps: 'Mening joylashuvim (GPS)',
@@ -2074,7 +2147,7 @@ const UZ: TranslationBundle = {
   routeEtaLabel: "Yo'l vaqti",
   routeBuilding: "Marshrut tuzilmoqda...",
   refuelHereBtn: 'Shu yerda quyish',
-  openGoogleMapsBtn: "Google Maps'da marshrut",
+  openGoogleMapsBtn: 'Google Maps',
   routeStepsTitle: "Yo'nalish ko'rsatmalari",
   findNearestOnMapBtn: 'Xaritada eng yaqinini topish',
   nearestStationRank: 'Eng yaqin',
@@ -2337,12 +2410,16 @@ const UZ: TranslationBundle = {
   rotateRightAria: "O'ngga 45° burish",
   fuelMetan: 'Metan',
   fuelPropan: 'Propan',
+  fuelAi80: 'AI-80',
   fuelAi92: 'AI-92',
   fuelAi95: 'AI-95',
+  fuelDt: 'DT',
   fuelMetanFull: 'Metan (CNG)',
   fuelPropanFull: 'Propan (LPG)',
+  fuelAi80Full: 'Benzin AI-80',
   fuelAi92Full: 'Benzin AI-92',
   fuelAi95Full: 'Benzin AI-95',
+  fuelDtFull: 'Dizel (DT)',
   pressure200Bar: '200 bar',
   pressure16Bar: '16 bar',
   currencyUzs: "so'm",
@@ -2669,6 +2746,38 @@ const UZ: TranslationBundle = {
   searchPriorityFuelMatchBadge: 'Yoqilg‘i mos',
   searchMatchedResultsTitle: 'Mos va o‘xshash shoxobchalar',
   filterFocusOnMapBtn: 'Xaritada',
+  navStationsAndPrices: 'Bekatlar va narxlar',
+  navStationsShort: 'Bekatlar',
+  navPurchaseAndServices: 'Xarid va xizmatlar',
+  navPurchaseShort: 'Xarid va xizmatlar',
+  sortMostExpensiveLabel: 'Eng qimmat',
+  sortPopularLabel: 'Ommabop',
+  filterOpenNowToggle: 'Hozir ochiq',
+  hubTitle: 'Veltrix Xarid va xizmatlar',
+  hubSubtitle: 'Avtomobildan to‘lov, shaxsiy hamyon, Soliq cheklari, sevimli AGTKSh va AI yordamchi.',
+  serviceTabPay: 'Avtodan to‘lov',
+  serviceTabWallet: 'Hamyon va bonus',
+  serviceTabHistory: 'Tarix va cheklar',
+  serviceTabFavoritesAndMore: 'Sevimlilar va AI',
+  favoritesHubTitle: 'Sevimli bekatlar',
+  favoritesHubSubtitle: 'Jonli narxlar bilan sevimli AYoQSh va AGTKShlarga tezkor kirish.',
+  favoritesHubEmpty: '«Bekatlar va narxlar» bo‘limida yulduzcha bosing — sevimli bekatlar shu yerda chiqadi.',
+  favoritesSelectForPayBtn: 'Shu yerda to‘lash',
+  accountAvatarAria: 'Profil va hisob sozlamalarini ochish',
+  accountScreenEyebrow: 'Haydovchi hisobi',
+  accountScreenTitle: 'Profil va sozlamalar',
+  accountBackBtn: 'Orqaga',
+  accountChangePhotoBtn: 'Rasmni almashtirish',
+  accountRemovePhotoBtn: 'O‘chirish',
+  accountPhotoHint: 'JPG yoki PNG · yumaloq avatar uchun avtomatik moslanadi',
+  accountPhoneEditableHint: 'Chek va xavfsizlik bildirishnomalari uchun raqam',
+  accountSaveProfileBtn: 'Profilni saqlash',
+  accountSettingsTitle: 'Til va ekran mavzusi',
+  accountLanguageLabel: 'Ilova tili',
+  accountThemeLabel: 'Ekran mavzusi',
+  accountThemeLightName: 'Yorug‘',
+  accountThemeDarkName: 'Qorong‘i',
+  accountLogoutSectionHint: 'Ushbu qurilmada joriy hisobdan chiqish',
 };
 
 const EN: TranslationBundle = {
@@ -2949,7 +3058,7 @@ const EN: TranslationBundle = {
   allCities: 'All cities',
   allFuels: 'All fuels',
   goToFueling: 'Go to fueling',
-  chooseStation: 'Route & select station',
+  chooseStation: 'Select & route',
   attendantLabel: 'Attendant',
   fuelFilterLabel: 'Select needed fuel',
   useMyGps: 'Use my GPS location',
@@ -2963,7 +3072,7 @@ const EN: TranslationBundle = {
   routeEtaLabel: 'Drive time',
   routeBuilding: 'Calculating driving route...',
   refuelHereBtn: 'Refuel here',
-  openGoogleMapsBtn: 'Route in Google Maps',
+  openGoogleMapsBtn: 'Google Maps',
   routeStepsTitle: 'Turn-by-turn steps',
   findNearestOnMapBtn: 'Find nearest on map',
   nearestStationRank: 'Nearest',
@@ -3226,12 +3335,16 @@ const EN: TranslationBundle = {
   rotateRightAria: 'Rotate right 45°',
   fuelMetan: 'Methane',
   fuelPropan: 'Propane',
+  fuelAi80: 'AI-80',
   fuelAi92: 'AI-92',
   fuelAi95: 'AI-95',
+  fuelDt: 'Diesel',
   fuelMetanFull: 'Methane (CNG)',
   fuelPropanFull: 'Propane (LPG)',
+  fuelAi80Full: 'Petrol AI-80',
   fuelAi92Full: 'Petrol AI-92',
   fuelAi95Full: 'Petrol AI-95',
+  fuelDtFull: 'Diesel (DT)',
   pressure200Bar: '200 bar',
   pressure16Bar: '16 bar',
   currencyUzs: 'UZS',
@@ -3558,6 +3671,38 @@ const EN: TranslationBundle = {
   searchPriorityFuelMatchBadge: 'Fuel compatible',
   searchMatchedResultsTitle: 'Matching & similar stations',
   filterFocusOnMapBtn: 'On map',
+  navStationsAndPrices: 'Stations & Prices',
+  navStationsShort: 'Stations & Prices',
+  navPurchaseAndServices: 'Purchase & Services',
+  navPurchaseShort: 'Services',
+  sortMostExpensiveLabel: 'Most expensive',
+  sortPopularLabel: 'Popular',
+  filterOpenNowToggle: 'Open now',
+  hubTitle: 'Veltrix Purchase & Services',
+  hubSubtitle: 'In-car fueling payment, Veltrix wallet, Soliq receipts, saved favorites, and AI assistant.',
+  serviceTabPay: 'Pay in Car',
+  serviceTabWallet: 'Wallet & Bonus',
+  serviceTabHistory: 'History & Receipts',
+  serviceTabFavoritesAndMore: 'Favorites & AI',
+  favoritesHubTitle: 'Favorite stations',
+  favoritesHubSubtitle: 'Quick access to your starred fuel stations with live prices.',
+  favoritesHubEmpty: 'Star stations in Stations & Prices to see them here for fast payment.',
+  favoritesSelectForPayBtn: 'Refuel here',
+  accountAvatarAria: 'Open account profile and settings',
+  accountScreenEyebrow: 'Driver Account',
+  accountScreenTitle: 'Profile & Settings',
+  accountBackBtn: 'Back',
+  accountChangePhotoBtn: 'Change photo',
+  accountRemovePhotoBtn: 'Remove',
+  accountPhotoHint: 'JPG or PNG · auto-fitted into your circular avatar',
+  accountPhoneEditableHint: 'Contact phone number for receipts and security alerts',
+  accountSaveProfileBtn: 'Save profile',
+  accountSettingsTitle: 'Language & Appearance',
+  accountLanguageLabel: 'App language',
+  accountThemeLabel: 'Theme mode',
+  accountThemeLightName: 'Light',
+  accountThemeDarkName: 'Dark (Qorong\'i)',
+  accountLogoutSectionHint: 'Sign out of your current account on this device',
 };
 
 const KK: TranslationBundle = {
@@ -3837,7 +3982,7 @@ const KK: TranslationBundle = {
   allCities: 'Барлық қалалар',
   allFuels: 'Барлық отын',
   goToFueling: 'Құюға өту',
-  chooseStation: 'Бағыт салу және таңдау',
+  chooseStation: 'Таңдау және бағыт',
   attendantLabel: 'Оператор',
   fuelFilterLabel: 'Қажетті отын түрін таңдаңыз',
   useMyGps: 'Менің орным (GPS)',
@@ -3851,7 +3996,7 @@ const KK: TranslationBundle = {
   routeEtaLabel: 'Жол уақыты',
   routeBuilding: 'Бағыт салынуда...',
   refuelHereBtn: 'Осы жерде құю',
-  openGoogleMapsBtn: 'Google Maps бағыты',
+  openGoogleMapsBtn: 'Google Maps',
   routeStepsTitle: 'Бағыт нұсқаулары',
   findNearestOnMapBtn: 'Картадан ең жақынын табу',
   nearestStationRank: 'Ең жақын',
@@ -4114,12 +4259,16 @@ const KK: TranslationBundle = {
   rotateRightAria: 'Оңға 45° бұру',
   fuelMetan: 'Метан',
   fuelPropan: 'Пропан',
+  fuelAi80: 'АИ-80',
   fuelAi92: 'АИ-92',
   fuelAi95: 'АИ-95',
+  fuelDt: 'ДТ',
   fuelMetanFull: 'Метан (CNG)',
   fuelPropanFull: 'Пропан (LPG)',
+  fuelAi80Full: 'Бензин АИ-80',
   fuelAi92Full: 'Бензин АИ-92',
   fuelAi95Full: 'Бензин АИ-95',
+  fuelDtFull: 'Дизель (ДТ)',
   pressure200Bar: '200 бар',
   pressure16Bar: '16 бар',
   currencyUzs: 'сум',
@@ -4446,6 +4595,38 @@ const KK: TranslationBundle = {
   searchPriorityFuelMatchBadge: 'Отын сәйкес',
   searchMatchedResultsTitle: 'Сәйкес және ұқсас станциялар',
   filterFocusOnMapBtn: 'Картада',
+  navStationsAndPrices: 'Бекеттер мен бағалар',
+  navStationsShort: 'Бекеттер',
+  navPurchaseAndServices: 'Сатып алу және қызметтер',
+  navPurchaseShort: 'Қызметтер',
+  sortMostExpensiveLabel: 'Ең қымбат',
+  sortPopularLabel: 'Танымал',
+  filterOpenNowToggle: 'Қазір ашық',
+  hubTitle: 'Veltrix Сатып алу және қызметтер',
+  hubSubtitle: 'Көліктен төлеу, отын әмияны, Soliq чектері, таңдаулы бекеттер және ЖИ көмекшісі.',
+  serviceTabPay: 'Көліктен төлеу',
+  serviceTabWallet: 'Әмиян мен бонус',
+  serviceTabHistory: 'Тарих және чектер',
+  serviceTabFavoritesAndMore: 'Таңдаулы және ЖИ',
+  favoritesHubTitle: 'Таңдаулы бекеттер',
+  favoritesHubSubtitle: 'Тірі бағалары бар таңдаулы ЖҚС/АГТКШ-ға жылдам өту.',
+  favoritesHubEmpty: '«Бекеттер мен бағалар» бөлімінде жұлдызша басыңыз — сүйікті бекеттер осында шығады.',
+  favoritesSelectForPayBtn: 'Осында құю',
+  accountAvatarAria: 'Профиль мен аккаунт баптауларын ашу',
+  accountScreenEyebrow: 'Жүргізуші аккаунты',
+  accountScreenTitle: 'Профиль және баптаулар',
+  accountBackBtn: 'Артқа',
+  accountChangePhotoBtn: 'Фотоны өзгерту',
+  accountRemovePhotoBtn: 'Өшіру',
+  accountPhotoHint: 'JPG немесе PNG · дөңгелек аватарға автоматты бейімделеді',
+  accountPhoneEditableHint: 'Чектер мен хабарламаларға арналған телефон нөмірі',
+  accountSaveProfileBtn: 'Профильді сақтау',
+  accountSettingsTitle: 'Тіл және безендіру тақырыбы',
+  accountLanguageLabel: 'Қосымша тілі',
+  accountThemeLabel: 'Экран тақырыбы',
+  accountThemeLightName: 'Ашық',
+  accountThemeDarkName: 'Қараңғы (Qorong\'i)',
+  accountLogoutSectionHint: 'Осы құрылғыдағы ағымдағы аккаунттан шығу',
 };
 
 const TR: TranslationBundle = {
@@ -4725,7 +4906,7 @@ const TR: TranslationBundle = {
   allCities: 'Tüm şehirler',
   allFuels: 'Tüm yakıtlar',
   goToFueling: 'Doluma geç',
-  chooseStation: 'Rota oluştur ve seç',
+  chooseStation: 'Seç ve rota',
   attendantLabel: 'Görevli',
   fuelFilterLabel: 'İhtiyacınız olan yakıtı seçin',
   useMyGps: 'GPS konumumu kullan',
@@ -4739,7 +4920,7 @@ const TR: TranslationBundle = {
   routeEtaLabel: 'Sürüş süresi',
   routeBuilding: 'Rota hesaplanıyor...',
   refuelHereBtn: 'Burada dolum yap',
-  openGoogleMapsBtn: "Google Maps'te rota",
+  openGoogleMapsBtn: 'Google Maps',
   routeStepsTitle: 'Adım adım yönlendirme',
   findNearestOnMapBtn: 'Haritada en yakını bul',
   nearestStationRank: 'En yakın',
@@ -5002,12 +5183,16 @@ const TR: TranslationBundle = {
   rotateRightAria: 'Sağa 45° döndür',
   fuelMetan: 'Metan',
   fuelPropan: 'Propan',
+  fuelAi80: 'AI-80',
   fuelAi92: 'AI-92',
   fuelAi95: 'AI-95',
+  fuelDt: 'Dizel',
   fuelMetanFull: 'Metan (CNG)',
   fuelPropanFull: 'Propan (LPG)',
+  fuelAi80Full: 'Benzin AI-80',
   fuelAi92Full: 'Benzin AI-92',
   fuelAi95Full: 'Benzin AI-95',
+  fuelDtFull: 'Dizel (DT)',
   pressure200Bar: '200 bar',
   pressure16Bar: '16 bar',
   currencyUzs: 'som',
@@ -5334,6 +5519,38 @@ const TR: TranslationBundle = {
   searchPriorityFuelMatchBadge: 'Yakıt uyumlu',
   searchMatchedResultsTitle: 'Uygun ve benzer istasyonlar',
   filterFocusOnMapBtn: 'Haritada',
+  navStationsAndPrices: 'İstasyonlar ve Fiyatlar',
+  navStationsShort: 'İstasyonlar',
+  navPurchaseAndServices: 'Ödeme ve Hizmetler',
+  navPurchaseShort: 'Hizmetler',
+  sortMostExpensiveLabel: 'En pahalı',
+  sortPopularLabel: 'Popüler',
+  filterOpenNowToggle: 'Şimdi açık',
+  hubTitle: 'Veltrix Ödeme ve Hizmetler',
+  hubSubtitle: 'Araçtan ödeme, yakıt cüzdanı, Soliq fişleri, favori istasyonlar ve yapay zekâ asistanı.',
+  serviceTabPay: 'Araçtan Öde',
+  serviceTabWallet: 'Cüzdan ve Bonus',
+  serviceTabHistory: 'Geçmiş ve Fişler',
+  serviceTabFavoritesAndMore: 'Favoriler ve AI',
+  favoritesHubTitle: 'Favori istasyonlar',
+  favoritesHubSubtitle: 'Canlı fiyatlarla yıldızlı istasyonlara hızlı erişim.',
+  favoritesHubEmpty: '«İstasyonlar ve Fiyatlar» ekranında yıldızladığınız istasyonlar burada görünür.',
+  favoritesSelectForPayBtn: 'Burada doldur',
+  accountAvatarAria: 'Profil ve hesap ayarlarını aç',
+  accountScreenEyebrow: 'Sürücü Hesabı',
+  accountScreenTitle: 'Profil ve Ayarlar',
+  accountBackBtn: 'Geri',
+  accountChangePhotoBtn: 'Fotoğrafı değiştir',
+  accountRemovePhotoBtn: 'Kaldır',
+  accountPhotoHint: 'JPG veya PNG · dairesel avatar için otomatik ayarlanır',
+  accountPhoneEditableHint: 'Fişler ve güvenlik uyarıları için telefon numarası',
+  accountSaveProfileBtn: 'Profili kaydet',
+  accountSettingsTitle: 'Dil ve Tema Ayarları',
+  accountLanguageLabel: 'Uygulama dili',
+  accountThemeLabel: 'Ekran teması',
+  accountThemeLightName: 'Açık',
+  accountThemeDarkName: 'Koyu (Qorong\'i)',
+  accountLogoutSectionHint: 'Bu cihazdaki mevcut hesaptan çıkış yap',
 };
 
 export const TRANSLATIONS: Record<AppLanguage, TranslationBundle> = {
@@ -5431,12 +5648,26 @@ const STATION_NAME_TRANSLATIONS: Record<string, Record<AppLanguage, string>> = {
     kk: 'Veltrix Сергели-Авто',
     tr: 'Veltrix Sergeli-Oto',
   },
+  'st-tashkent-mirzo-ulugbek': {
+    ru: 'Veltrix Мирзо-Улугбек Премиум',
+    uz: "Veltrix Mirzo Ulug'bek Premium",
+    en: 'Veltrix Mirzo-Ulugbek Premium',
+    kk: 'Veltrix Мирзо-Ұлықбек Премиум',
+    tr: 'Veltrix Mirzo-Ulugbek Premium',
+  },
   'st-samarkand-m39': {
     ru: 'Veltrix Самарканд М-39',
     uz: 'Veltrix Samarqand M-39',
     en: 'Veltrix Samarkand M-39',
     kk: 'Veltrix Самарқанд М-39',
     tr: 'Veltrix Semerkant M-39',
+  },
+  'st-samarkand-sartepo': {
+    ru: 'Veltrix Самарканд Сартепо',
+    uz: 'Veltrix Samarqand Sartepo',
+    en: 'Veltrix Samarkand Sartepo',
+    kk: 'Veltrix Самарқанд Сартепо',
+    tr: 'Veltrix Semerkant Sartepo',
   },
   'st-bukhara-center': {
     ru: 'Veltrix Бухара Гиждуван',
@@ -5504,12 +5735,26 @@ const STATION_ADDRESS_TRANSLATIONS: Record<string, Record<AppLanguage, string>> 
     kk: 'Жаңа Сергели к-сі, 19, Сергели ауданы',
     tr: 'Yangi Sergeli Cad. No: 19, Sergeli İlçesi',
   },
+  'st-tashkent-mirzo-ulugbek': {
+    ru: 'ул. Буюк Ипак Йули, 152, Мирзо-Улугбекский р-н',
+    uz: "Buyuk Ipak Yo'li, 152, Mirzo Ulug'bek tumani",
+    en: '152 Buyuk Ipak Yuli St., Mirzo-Ulugbek District',
+    kk: 'Бұйық Ипак Йули к-сі, 152, Мирзо-Ұлықбек ауданы',
+    tr: 'Buyuk İpek Yolu No: 152, Mirzo-Ulugbek İlçesi',
+  },
   'st-samarkand-m39': {
     ru: 'Трасса М-39, км 1082, въезд в Самарканд',
     uz: 'M-39 trassasi, 1082-km, Samarqandga kirish',
     en: 'M-39 Highway, km 1082, Samarkand Entrance',
     kk: 'М-39 тас жолы, 1082-шқ, Самарқандқа кіреберіс',
     tr: 'M-39 Otoyolu, 1082. km, Semerkant Girişi',
+  },
+  'st-samarkand-sartepo': {
+    ru: 'ул. Туркистанская, 65, м-в Сартепо, Самарканд',
+    uz: "Turkiston ko'chasi, 65, Sartepo massivi, Samarqand",
+    en: '65 Turkistan St., Sartepo, Samarkand',
+    kk: 'Түркістан к-сі, 65, Сартепо, Самарқанд',
+    tr: 'Türkistan Cad. No: 65, Sartepo, Semerkant',
   },
   'st-bukhara-center': {
     ru: 'ул. Гиждуванская, 74, Бухара',
@@ -5640,6 +5885,20 @@ const ATTENDANT_NAME_TRANSLATIONS: Record<string, Record<AppLanguage, string>> =
     kk: 'Бекзод Мамадалиев',
     tr: 'Bekzod Mamadaliyev',
   },
+  'att-13': {
+    ru: 'Жавохир Абдуллаев',
+    uz: 'Javohir Abdullayev',
+    en: 'Javokhir Abdullaev',
+    kk: 'Жавохир Абдуллаев',
+    tr: 'Cevahir Abdullayev',
+  },
+  'att-14': {
+    ru: 'Азизбек Эргашев',
+    uz: 'Azizbek Ergashev',
+    en: 'Azizbek Ergashev',
+    kk: 'Әзізбек Ергашев',
+    tr: 'Azizbek Ergaşev',
+  },
 };
 
 const SHIFT_BADGE_TRANSLATIONS: Record<string, Record<AppLanguage, string>> = {
@@ -5726,6 +5985,20 @@ const SHIFT_BADGE_TRANSLATIONS: Record<string, Record<AppLanguage, string>> = {
     en: 'Shift C · Highway Post',
     kk: 'В ауысымы · Трасса бекеті',
     tr: 'C Vardiyası · Otoyol İstasyonu',
+  },
+  'att-13': {
+    ru: 'Смена А · Премиум сервис',
+    uz: 'A smena · Premium xizmat',
+    en: 'Shift A · Premium Service',
+    kk: 'А ауысымы · Премиум қызмет',
+    tr: 'A Vardiyası · Premium Hizmet',
+  },
+  'att-14': {
+    ru: 'Смена Б · Оператор ТРК',
+    uz: 'B smena · Kolonka operatori',
+    en: 'Shift B · Dispenser Operator',
+    kk: 'Б ауысымы · ТРК операторы',
+    tr: 'B Vardiyası · Pompa Operatörü',
   },
 };
 
@@ -5990,14 +6263,18 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   function fuelShortLabel(code: FuelCode): string {
     if (code === 'metan') return t.fuelMetan;
     if (code === 'propan') return t.fuelPropan;
+    if (code === 'ai80') return t.fuelAi80;
     if (code === 'ai92') return t.fuelAi92;
+    if (code === 'dt') return t.fuelDt;
     return t.fuelAi95;
   }
 
   function fuelFullLabel(code: FuelCode): string {
     if (code === 'metan') return t.fuelMetanFull;
     if (code === 'propan') return t.fuelPropanFull;
+    if (code === 'ai80') return t.fuelAi80Full;
     if (code === 'ai92') return t.fuelAi92Full;
+    if (code === 'dt') return t.fuelDtFull;
     return t.fuelAi95Full;
   }
 

@@ -36,7 +36,7 @@ export interface DezagamizPersonalCard {
   transactions?: PersonalCardTransaction[];
 }
 
-export type FuelCode = 'metan' | 'propan' | 'ai92' | 'ai95';
+export type FuelCode = 'metan' | 'propan' | 'ai80' | 'ai92' | 'ai95' | 'dt';
 
 export type OrderStage =
   | 'paid'
@@ -104,6 +104,7 @@ export interface DriverUser {
   id: string;
   fullName: string;
   phone: string;
+  avatarUrl?: string | null;
   carModel: string;
   plateNumber: string;
   preferredFuel: FuelCode;
@@ -155,7 +156,13 @@ export interface NearbyPlaceItem {
 
 export type StationOperationalStatus = 'open' | 'busy' | 'maintenance';
 export type StationQueueLevel = 'low' | 'medium' | 'high';
-export type StationSortMode = 'nearest' | 'best_nearby' | 'cheapest' | 'favorites';
+export type StationSortMode =
+  | 'nearest'
+  | 'best_nearby'
+  | 'cheapest'
+  | 'most_expensive'
+  | 'popular'
+  | 'favorites';
 
 export type OperationFilterType = 'all' | 'refuels' | 'topups' | 'cashback';
 
@@ -215,6 +222,7 @@ export interface FuelStation {
   operationalStatus?: StationOperationalStatus;
   queueLevel?: StationQueueLevel;
   estimatedWaitMinutes?: number;
+  popularityScore?: number;
   disabledFuels?: FuelCode[];
   prices: Partial<Record<FuelCode, number>>;
   basePrices?: Partial<Record<FuelCode, number>>;

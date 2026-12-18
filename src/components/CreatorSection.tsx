@@ -30,6 +30,7 @@ import {
   updateCreatorStation,
 } from '../api/client';
 import {
+  ALL_FUEL_CODES,
   CAR_MODEL_SUGGESTIONS,
   computeBayDisplayCode,
   formatBayQrPayload,
@@ -138,7 +139,7 @@ export function CreatorSection({
   function syncDraftsFromStation(st: FuelStation) {
     const baseSource = st.basePrices ?? st.prices;
     const nextPrices: Partial<Record<FuelCode, number>> = {};
-    (['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]).forEach((code) => {
+    ALL_FUEL_CODES.forEach((code) => {
       const value = baseSource[code] ?? st.prices[code];
       if (typeof value === 'number' && value > 0) {
         nextPrices[code] = value;
@@ -784,7 +785,7 @@ export function CreatorSection({
                   {t.creatorManualPriceAdjustLabel}
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {(['all', 'metan', 'propan', 'ai92', 'ai95'] as const).map(
+                  {(['all', ...ALL_FUEL_CODES] as const).map(
                     (fc) => {
                       const active = marketTargetFuel === fc;
                       return (
@@ -868,8 +869,8 @@ export function CreatorSection({
 
               {/* Per-fuel live preview on active station */}
               {editedStation && (
-                <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  {(['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]).map(
+                <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {ALL_FUEL_CODES.map(
                     (code) => {
                       const livePrice = editedStation.prices[code];
                       if (!livePrice) return null;
@@ -1028,7 +1029,7 @@ export function CreatorSection({
                       {t.creatorPricesLabel} · {t.creatorFuelAvailabilityLabel}
                     </div>
                     <div className="mt-2 grid grid-cols-2 gap-3">
-                      {(['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]).map(
+                      {ALL_FUEL_CODES.map(
                         (code) => {
                           if (!editedStation.prices[code]) return null;
                           const isDisabled = disabledFuelsDraft.includes(code);
@@ -1291,7 +1292,7 @@ export function CreatorSection({
                       }}
                       className="dz-focus mt-1 h-10 w-full rounded-xl border border-[var(--dz-border)] bg-[var(--dz-surface)] px-2.5 text-xs font-semibold text-[var(--dz-ink)]"
                     >
-                      {(['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]).map((c) => (
+                      {ALL_FUEL_CODES.map((c) => (
                         <option key={c} value={c}>
                           {fuelShortLabel(c)}
                         </option>

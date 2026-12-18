@@ -2017,3 +2017,98 @@ test('Search and filter priority places exact matches strictly first, similar ma
   const prioritizedByFuel = prioritizeNearbyPlaces(samplePlaces, '', 'metan');
   assert.equal(prioritizedByFuel[0].id, 'pl-gas');
 });
+
+import {
+  ALL_FUEL_CODES,
+  getStationMaxPrice,
+  getStationPopularityValue,
+} from './dezagamiz';
+
+test('All 6 fuel grades (AI-80, AI-92, AI-95, DT, Metan, Propan), sorting modes, open-now filter, and diesel vehicle profile work cleanly', () => {
+  assert.deepEqual([...ALL_FUEL_CODES], ['ai80', 'ai92', 'ai95', 'dt', 'metan', 'propan']);
+
+  // Dynamic pricing maintains AI-80 and DT inside Uzbekistan regulatory/market bounds
+  const dynamic = applyDynamicPricingToStations(
+    UZBEKISTAN_STATIONS,
+    createDefaultMarketPricingState(),
+    Date.now(),
+  );
+  assert.ok(dynamic.length >= 12);
+  for (const st of dynamic) {
+    if (typeof st.prices.ai80 === 'number') {
+      assert.ok(
+        st.prices.ai80 >= UZBEKISTAN_FUEL_BOUNDS.ai80.min &&
+          st.prices.ai80 <= UZBEKISTAN_FUEL_BOUNDS.ai80.max,
+      );
+    }
+    if (typeof st.prices.dt === 'number') {
+      assert.ok(
+        st.prices.dt >= UZBEKISTAN_FUEL_BOUNDS.dt.min &&
+          st.prices.dt <= UZBEKISTAN_FUEL_BOUNDS.dt.max,
+      );
+    }
+  }
+
+  // Most expensive sort orders by descending price for the selected fuel
+  const expensiveAi95 = rankStationsWithMode(
+    UZBEKISTAN_CITY_CENTERS['Ташкент'],
+    UZBEKISTAN_STATIONS,
+    'ai95',
+    'most_expensive',
+  );
+  for (let i = 1; i < expensiveAi95.length; i += 1) {
+    if (
+      expensiveAi95[i - 1].supportsSelectedFuel &&
+      expensiveAi95[i].supportsSelectedFuel
+    ) {
+      assert.ok(
+        getStationMaxPrice(expensiveAi95[i - 1], 'ai95') >=
+          getStationMaxPrice(expensiveAi95[i], 'ai95'),
+      );
+    }
+  }
+
+  // Popular sort orders by descending popularityScore
+  const popularSorted = rankStationsWithMode(
+    UZBEKISTAN_CITY_CENTERS['Ташкент'],
+    UZBEKISTAN_STATIONS,
+    'all',
+    'popular',
+  );
+  for (let i = 1; i < popularSorted.length; i += 1) {
+    assert.ok(
+      getStationPopularityValue(popularSorted[i - 1]) >=
+        getStationPopularityValue(popularSorted[i]),
+    );
+  }
+
+  // onlyOpenNow excludes maintenance stations while keeping open/busy stations
+  const maintStation: FuelStation = {
+    ...UZBEKISTAN_STATIONS[0],
+    id: 'st-test-maint',
+    operationalStatus: 'maintenance',
+  };
+  const openStation: FuelStation = {
+    ...UZBEKISTAN_STATIONS[1],
+    id: 'st-test-active',
+    operationalStatus: 'open',
+  };
+  const openOnlyResults = searchAndRankStations({
+    origin: UZBEKISTAN_CITY_CENTERS['Ташкент'],
+    stations: [maintStation, openStation],
+    onlyOpenNow: true,
+  });
+  assert.deepEqual(
+    openOnlyResults.map((s) => s.id),
+    ['st-test-active'],
+  );
+
+  // Diesel truck recommends DT while Lacetti keeps Gas+AI-92 profile
+  const dieselTruck = getVehicleFuelProfile('Isuzu NPR Diesel');
+  assert.equal(dieselTruck.recommendedFuel, 'dt');
+  assert.ok(dieselTruck.supportedFuels.includes('dt'));
+
+  const lacettiProfile = getVehicleFuelProfile('Chevrolet Lacetti');
+  assert.deepEqual(lacettiProfile.supportedFuels, ['metan', 'propan', 'ai92']);
+});
+

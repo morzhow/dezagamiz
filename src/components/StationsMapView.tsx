@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { geocodeAddressQuery } from '../api/client';
 import {
+  ALL_FUEL_CODES,
   buildGoogleMapsDirectionsUrl,
   buildGoogleMapsStreetViewUrl,
   classifyNearbyPlaceCategory,
@@ -1368,13 +1369,9 @@ function MapWorkspace({
   );
 
   const infoFuelCode: FuelCode =
-    fuelFilter !== 'all' && activeInfoStation?.prices[fuelFilter]
+    (fuelFilter !== 'all' && activeInfoStation?.prices[fuelFilter]
       ? fuelFilter
-      : activeInfoStation?.prices.metan
-        ? 'metan'
-        : activeInfoStation?.prices.propan
-          ? 'propan'
-          : 'ai92';
+      : ALL_FUEL_CODES.find((c) => Boolean(activeInfoStation?.prices[c]))) ?? 'metan';
 
   const mapHeightClass = compact
     ? 'h-[280px] sm:h-[320px]'
@@ -2014,19 +2011,13 @@ function MapWorkspace({
                 const isBusy = station.operationalStatus === 'busy';
 
                 const displayFuel: FuelCode =
-                  fuelFilter !== 'all' &&
+                  (fuelFilter !== 'all' &&
                   station.prices[fuelFilter] &&
                   isFuelEnabledOnStation(station, fuelFilter)
                     ? fuelFilter
-                    : station.prices.metan &&
-                        isFuelEnabledOnStation(station, 'metan')
-                      ? 'metan'
-                      : station.prices.propan &&
-                          isFuelEnabledOnStation(station, 'propan')
-                        ? 'propan'
-                        : station.prices.ai92
-                          ? 'ai92'
-                          : 'ai95';
+                    : ALL_FUEL_CODES.find(
+                        (c) => Boolean(station.prices[c]) && isFuelEnabledOnStation(station, c),
+                      ) || ALL_FUEL_CODES.find((c) => Boolean(station.prices[c]))) ?? 'metan';
                 const priceVal = station.prices[displayFuel];
                 const snap = station.priceSnapshots?.[displayFuel];
                 const deltaUzs = snap?.deltaUzs ?? 0;
@@ -2337,7 +2328,7 @@ function MapWorkspace({
                       />
 
                       <div className="grid grid-cols-2 gap-1">
-                        {(['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]).map((code) => {
+                        {ALL_FUEL_CODES.map((code) => {
                           const price = activeInfoStation.prices[code];
                           if (!price) return null;
                           const enabled = isFuelEnabledOnStation(activeInfoStation, code);
@@ -2402,7 +2393,7 @@ function MapWorkspace({
                         );
                       })()}
 
-                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1.5">
                         <button
                           type="button"
                           disabled={activeInfoStation.operationalStatus === 'maintenance'}
@@ -2412,10 +2403,10 @@ function MapWorkspace({
                               fuelFilter !== 'all' ? fuelFilter : undefined,
                             )
                           }
-                          className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-[#2563EB] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-50 whitespace-nowrap"
+                          className="box-border inline-flex min-h-[34px] min-w-0 max-w-full flex-1 items-center justify-center gap-1.5 overflow-hidden rounded-lg bg-[#2563EB] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-50"
                         >
-                          <Navigation className="h-3 w-3" aria-hidden="true" />
-                          <span>{t.refuelHereBtn}</span>
+                          <Navigation className="h-3 w-3 shrink-0" aria-hidden="true" />
+                          <span className="min-w-0 truncate whitespace-nowrap">{t.refuelHereBtn}</span>
                         </button>
                         <a
                           href={buildGoogleMapsDirectionsUrl(driverLocation, {
@@ -2425,27 +2416,28 @@ function MapWorkspace({
                           target="_blank"
                           rel="noopener noreferrer"
                           data-testid="infowindow-gmaps-btn"
-                          className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold whitespace-nowrap ${
+                          title={t.openGoogleMapsBtn}
+                          className={`box-border inline-flex min-h-[34px] max-w-full shrink-0 items-center justify-center gap-1.5 overflow-hidden rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold ${
                             isDark
                               ? 'border-[#3F3F46] bg-[#27272A] text-[#FAFAFA] hover:border-[#60A5FA]'
                               : 'border-[#CBD5E1] bg-white text-[#0F172A] hover:border-[#2563EB] hover:text-[#2563EB]'
                           }`}
                         >
-                          <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                          <span>{t.openGoogleMapsBtn}</span>
+                          <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                          <span className="min-w-0 truncate whitespace-nowrap">{t.openGoogleMapsBtn}</span>
                         </a>
                         <button
                           type="button"
                           data-testid="infowindow-360-btn"
                           onClick={() => void handleOpen360ForTarget(activeInfoStation)}
-                          className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-bold ${
+                          className={`box-border inline-flex min-h-[34px] shrink-0 items-center justify-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold ${
                             isDark
                               ? 'border-[#2563EB]/50 bg-[#2563EB]/20 text-[#60A5FA] hover:bg-[#2563EB]/30'
                               : 'border-[#2563EB]/35 bg-[#EFF6FF] text-[#2563EB] hover:bg-[#DBEAFE]'
                           }`}
                           title={t.mapView360Btn}
                         >
-                          <Globe className="h-3 w-3" aria-hidden="true" />
+                          <Globe className="h-3 w-3 shrink-0" aria-hidden="true" />
                           <span>360°</span>
                         </button>
                       </div>

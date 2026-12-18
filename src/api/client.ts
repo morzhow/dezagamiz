@@ -426,6 +426,8 @@ export async function togglePersonalCardFreeze(
 
 export async function updateDriverProfile(payload: {
   fullName?: string;
+  phone?: string;
+  avatarUrl?: string | null;
   carModel?: string;
   plateNumber?: string;
   preferredFuel?: FuelCode;

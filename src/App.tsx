@@ -11,14 +11,15 @@ import {
   switchCreatorRole,
 } from './api/client';
 import { AppLoadingSplash } from './components/AppLoadingSplash';
-import { AssistantAndMusicView } from './components/AssistantAndMusicView';
 import { AuthCardGate } from './components/AuthCardGate';
 import { CityPickerModal } from './components/CityPickerModal';
 import { CreatorSection } from './components/CreatorSection';
 import { FloatingVeltrixAi } from './components/FloatingVeltrixAi';
-import { FuelingWorkspace } from './components/FuelingWorkspace';
-import { HistoryLedger } from './components/HistoryLedger';
 import { ProfileAndCards } from './components/ProfileAndCards';
+import {
+  PurchaseServicesHub,
+  type PurchaseSubTab,
+} from './components/PurchaseServicesHub';
 import { ShowcaseView } from './components/ShowcaseView';
 import { StationsDirectory } from './components/StationsDirectory';
 import { TopNav } from './components/TopNav';
@@ -35,12 +36,15 @@ import {
   formatGuestRemaining,
   isGuestExpired,
   LIVE_PRICE_TICK_MS,
+  loadFavoriteStationIds,
   loadRecentOrdersFromStorage,
   loadSavedSelectedCity,
   mergeOrdersWithLocalHistory,
   mergeStationsPreservingCoords,
+  saveFavoriteStationIds,
   saveRecentOrdersToStorage,
   saveSelectedCity,
+  toggleFavoriteStationId,
   type RepeatOrderDraft,
   UZBEKISTAN_CITY_CENTERS,
 } from './lib/dezagamiz';
@@ -96,7 +100,7 @@ const EMPTY_SESSION: SessionPayload = {
 };
 
 export default function App() {
-  const { t, lang, localizeCity } = useI18n();
+  const { t, lang, localizeCity, fuelShortLabel } = useI18n();
   const [loading, setLoading] = useState(true);
   const [splashDismissed, setSplashDismissed] = useState(() => {
     const params = new URLSearchParams(window.location.search);
@@ -129,7 +133,12 @@ export default function App() {
     }
     return UZBEKISTAN_STATIONS[0].id;
   });
-  const [activeView, setActiveView] = useState<AppView>('fuel');
+  const [activeView, setActiveView] = useState<AppView>('stations');
+  const [purchaseSubTab, setPurchaseSubTab] = useState<PurchaseSubTab>('pay');
+  const lastMainViewRef = useRef<'stations' | 'fuel'>('stations');
+  const [favoriteIds, setFavoriteIds] = useState<string[]>(() =>
+    loadFavoriteStationIds(),
+  );
   const [preAuthShowcaseOpen, setPreAuthShowcaseOpen] = useState(false);
   const [mapsApiKey, setMapsApiKey] = useState<string>(
     () => (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) || '',
@@ -203,6 +212,40 @@ export default function App() {
   selectedCityRef.current = selectedCity;
   const geoPermissionRef = useRef<GeoPermissionState>(geoPermission);
   geoPermissionRef.current = geoPermission;
+
+  const navigateAppView = useCallback((target: AppView) => {
+    if (target === 'stations') {
+      lastMainViewRef.current = 'stations';
+      setActiveView('stations');
+      return;
+    }
+    if (target === 'fuel') {
+      lastMainViewRef.current = 'fuel';
+      setActiveView('fuel');
+      return;
+    }
+    if (target === 'history') {
+      lastMainViewRef.current = 'fuel';
+      setPurchaseSubTab('history');
+      setActiveView('fuel');
+      return;
+    }
+    if (target === 'assistant') {
+      lastMainViewRef.current = 'fuel';
+      setPurchaseSubTab('services');
+      setActiveView('fuel');
+      return;
+    }
+    setActiveView(target);
+  }, []);
+
+  const handleToggleFavorite = useCallback((stationId: string) => {
+    setFavoriteIds((prev) => {
+      const next = toggleFavoriteStationId(prev, stationId);
+      saveFavoriteStationIds(next);
+      return next;
+    });
+  }, []);
 
   const stopLiveGps = useCallback(() => {
     if (watchIdRef.current !== null && typeof navigator !== 'undefined' && navigator.geolocation) {
@@ -574,7 +617,7 @@ export default function App() {
         if (current.isCreator && current.creatorRole === 'admin') {
           setActiveView('creator');
         } else {
-          setActiveView('fuel');
+          navigateAppView('stations');
         }
         setStationsLoading(true);
         setStationsError(null);
@@ -594,6 +637,7 @@ export default function App() {
       } else if (isAutostart) {
         const demo = await autostartDemoSession();
         setSession(demo);
+        navigateAppView('stations');
         setStationsLoading(true);
         setStationsError(null);
         const livePayload = await fetchStationsLive().catch(() => {
@@ -803,7 +847,7 @@ export default function App() {
     if (payload.isCreator && payload.creatorRole === 'admin') {
       setActiveView('creator');
     } else {
-      setActiveView('fuel');
+      navigateAppView('stations');
     }
     setPreAuthShowcaseOpen(false);
     setEnteringApp(false);
@@ -811,9 +855,9 @@ export default function App() {
 
   const handleDemoJumpFromShowcase = useCallback(
     async (targetView: AppView) => {
-      const target = targetView === 'creator' ? 'fuel' : targetView;
+      const target = targetView === 'creator' ? 'stations' : targetView;
       if (session.authenticated && canAccessApp(session.user)) {
-        setActiveView(target);
+        navigateAppView(target);
         return;
       }
       setEnteringApp(true);
@@ -833,23 +877,30 @@ export default function App() {
         setLastPriceUpdateAt(nowLoaded);
         await hydrateMaps();
         setPreAuthShowcaseOpen(false);
-        setActiveView(target);
+        navigateAppView(target);
       } finally {
         setEnteringApp(false);
       }
     },
-    [session.authenticated, session.user, hydrateMaps],
+    [session.authenticated, session.user, hydrateMaps, navigateAppView],
   );
 
-  const handleSwitchCreatorRole = useCallback(async (role: AccessRole) => {
-    try {
-      const updated = await switchCreatorRole(role);
-      setSession(updated);
-      setActiveView(role === 'admin' ? 'creator' : 'fuel');
-    } catch {
-      // Ignore transient errors
-    }
-  }, []);
+  const handleSwitchCreatorRole = useCallback(
+    async (role: AccessRole) => {
+      try {
+        const updated = await switchCreatorRole(role);
+        setSession(updated);
+        if (role === 'admin') {
+          setActiveView('creator');
+        } else {
+          navigateAppView('stations');
+        }
+      } catch {
+        // Ignore transient errors
+      }
+    },
+    [navigateAppView],
+  );
 
   useEffect(() => {
     return () => {
@@ -897,7 +948,9 @@ export default function App() {
         setSecretAdminGateOpen(openAdminScreen);
         setSession(EMPTY_SESSION);
         setInitialGateMode(resolvedTarget);
-        setActiveView('fuel');
+        lastMainViewRef.current = 'stations';
+        setPurchaseSubTab('pay');
+        setActiveView('stations');
         setShowRouteMapOnFuel(false);
         setVehicleSwitchNotice(null);
       }
@@ -912,13 +965,15 @@ export default function App() {
   }, []);
   const handleClearRequestedFuel = useCallback(() => setFuelingRequestedFuel(null), []);
   const handleClearRepeatOrderDraft = useCallback(() => setRepeatOrderDraft(null), []);
-  const handleRepeatOrder = useCallback((order: FuelOrder) => {
-    setRepeatOrderDraft(buildRepeatOrderDraft(order));
-    setSelectedStationId(order.stationId);
-    setActiveView('fuel');
-  }, []);
-  const handleGoToCards = useCallback(() => setActiveView('profile'), []);
-  const handleGoToFuel = useCallback(() => setActiveView('fuel'), []);
+  const handleRepeatOrder = useCallback(
+    (order: FuelOrder) => {
+      setRepeatOrderDraft(buildRepeatOrderDraft(order));
+      setSelectedStationId(order.stationId);
+      setPurchaseSubTab('pay');
+      navigateAppView('fuel');
+    },
+    [navigateAppView],
+  );
   const handleRetryStations = useCallback(async () => {
     setStationsLoading(true);
     setStationsError(null);
@@ -938,11 +993,13 @@ export default function App() {
       setStationsLoading(false);
     }
   }, [hydrateMaps, t.stationsLoadErrorTitle]);
-  const handleOpenAssistant = useCallback(() => setActiveView('assistant'), []);
-  const handleOpenStationsMap = useCallback((preferredFuel?: FuelCode) => {
-    if (preferredFuel) setStationFuelFilter(preferredFuel);
-    setActiveView('stations');
-  }, []);
+  const handleOpenStationsMap = useCallback(
+    (preferredFuel?: FuelCode) => {
+      if (preferredFuel) setStationFuelFilter(preferredFuel);
+      navigateAppView('stations');
+    },
+    [navigateAppView],
+  );
   const handleSelectStationFromAssistant = useCallback(
     (id: string, preferredFuel?: FuelCode, navigateTo?: 'fuel' | 'stations') => {
       setSelectedStationId(id);
@@ -963,13 +1020,14 @@ export default function App() {
         setStationFuelFilter(preferredFuel);
       }
       if (navigateTo === 'stations') {
-        setActiveView('stations');
+        navigateAppView('stations');
       } else if (navigateTo === 'fuel') {
         setShowRouteMapOnFuel(true);
-        setActiveView('fuel');
+        setPurchaseSubTab('pay');
+        navigateAppView('fuel');
       }
     },
-    [],
+    [navigateAppView],
   );
   const handleChooseStation = useCallback(
     (id: string, preferredFuel?: FuelCode) => {
@@ -981,17 +1039,21 @@ export default function App() {
       if (session.isCreator && session.creatorRole === 'admin') {
         void handleSwitchCreatorRole('driver');
       } else {
-        setActiveView('fuel');
+        setPurchaseSubTab('pay');
+        navigateAppView('fuel');
       }
     },
-    [session.isCreator, session.creatorRole, handleSwitchCreatorRole],
+    [session.isCreator, session.creatorRole, handleSwitchCreatorRole, navigateAppView],
   );
-  const handleCreatorSessionUpdate = useCallback((nextPayload: SessionPayload) => {
-    setSession(nextPayload);
-    if (!nextPayload.isCreator && !canAccessApp(nextPayload.user)) {
-      setActiveView('fuel');
-    }
-  }, []);
+  const handleCreatorSessionUpdate = useCallback(
+    (nextPayload: SessionPayload) => {
+      setSession(nextPayload);
+      if (!nextPayload.isCreator && !canAccessApp(nextPayload.user)) {
+        navigateAppView('stations');
+      }
+    },
+    [navigateAppView],
+  );
   const handleSwitchCreatorToDriver = useCallback(() => {
     void handleSwitchCreatorRole('driver');
   }, [handleSwitchCreatorRole]);
@@ -1125,10 +1187,12 @@ export default function App() {
 
       <TopNav
         activeView={activeView}
+        user={session.user}
         isCreator={session.isCreator}
         creatorRole={session.creatorRole}
         adminProfileRole={session.adminProfileRole}
-        onSelectView={setActiveView}
+        onSelectView={navigateAppView}
+        onOpenProfile={() => navigateAppView('profile')}
         onSwitchCreatorRole={handleSwitchCreatorRole}
         onLogout={() => void handleLogout()}
         onLogoTap={handleLogoSecretTap}
@@ -1219,14 +1283,21 @@ export default function App() {
           className="dz-section-enter"
         >
           {!adminOnly && activeView === 'fuel' && session.user && (
-            <FuelingWorkspace
+            <PurchaseServicesHub
+              subTab={purchaseSubTab}
+              onChangeSubTab={setPurchaseSubTab}
               user={session.user}
+              isGuest={session.isGuest}
+              onUpgradeFromGuest={() => void handleLogout('register')}
+              onUpdateSession={setSession}
               stations={liveStations}
               selectedStationId={selectedStationId}
               onSelectStationId={setSelectedStationId}
               activeOrder={session.activeOrder}
-              onUpdateSession={setSession}
-              onGoToCards={handleGoToCards}
+              orders={mergedOrders}
+              recentOrders={mergedOrders}
+              favoriteIds={favoriteIds}
+              onToggleFavorite={handleToggleFavorite}
               mapsApiKey={mapsApiKey}
               driverLocation={driverLocation}
               locationMode={locationMode}
@@ -1247,19 +1318,18 @@ export default function App() {
               requestedFuel={fuelingRequestedFuel}
               onClearRequestedFuel={handleClearRequestedFuel}
               onOpenStationsMap={handleOpenStationsMap}
-              onOpenAssistant={handleOpenAssistant}
+              onSelectStationFromAssistant={handleSelectStationFromAssistant}
+              onNavigateView={navigateAppView}
+              onOpenProfile={() => navigateAppView('profile')}
               externalVehicleNotice={vehicleSwitchNotice}
               onDismissExternalVehicleNotice={() => setVehicleSwitchNotice(null)}
               repeatOrderDraft={repeatOrderDraft}
               onClearRepeatOrderDraft={handleClearRepeatOrderDraft}
-              recentOrders={mergedOrders}
               onRepeatOrder={handleRepeatOrder}
               stationsLoading={stationsLoading}
               stationsError={stationsError}
               onRetryStations={() => void handleRetryStations()}
-              isGuest={session.isGuest}
               guestExpiresAt={session.guestExpiresAt}
-              onUpgradeFromGuest={() => void handleLogout('register')}
               marketMode={marketPricing.mode}
               lastPriceUpdateAt={lastPriceUpdateAt}
             />
@@ -1295,26 +1365,8 @@ export default function App() {
               marketMode={marketPricing.mode}
               lastPriceUpdateAt={lastPriceUpdateAt}
               stationFocusRequest={stationFocusRequest}
-            />
-          )}
-
-          {!adminOnly && activeView === 'assistant' && (
-            <AssistantAndMusicView
-              user={session.user}
-              orders={mergedOrders}
-              activeOrder={session.activeOrder}
-              stations={liveStations}
-              geoPermission={geoPermission}
-              selectedStationId={selectedStationId}
-              selectedCity={selectedCity}
-              driverLocation={driverLocation}
-              locationMode={locationMode}
-              gpsError={gpsError}
-              gpsErrorCode={gpsErrorCode}
-              locatingGps={locatingGps}
-              onSelectStationFromAssistant={handleSelectStationFromAssistant}
-              onNavigateView={setActiveView}
-              onToggleLiveGps={toggleLiveGps}
+              favoriteIds={favoriteIds}
+              onToggleFavorite={handleToggleFavorite}
             />
           )}
 
@@ -1322,7 +1374,7 @@ export default function App() {
             <ShowcaseView
               isAuthenticatedDemo
               onNavigateView={(nextView) =>
-                setActiveView(
+                navigateAppView(
                   adminOnly && nextView === 'fuel' ? 'creator' : nextView,
                 )
               }
@@ -1330,44 +1382,21 @@ export default function App() {
             />
           )}
 
-          {!adminOnly && activeView === 'history' && (
-            <HistoryLedger
-              orders={mergedOrders}
-              personalCard={session.user?.personalCard}
-              driverLocation={driverLocation}
-              locationMode={locationMode}
-              selectedCity={selectedCity}
-              geoPermission={geoPermission}
-              gpsError={gpsError}
-              gpsErrorCode={gpsErrorCode}
-              locatingGps={locatingGps}
-              onToggleLiveGps={toggleLiveGps}
-              onGoToFuel={handleGoToFuel}
-              onGoToCards={handleGoToCards}
-              onRepeatOrder={handleRepeatOrder}
-            />
-          )}
-
           {!adminOnly && activeView === 'profile' && session.user && (
             <ProfileAndCards
+              mode="account_only"
               user={session.user}
               isGuest={session.isGuest}
               onUpgradeFromGuest={() => void handleLogout('register')}
               onUpdateSession={setSession}
+              onBack={() => navigateAppView(lastMainViewRef.current)}
+              onLogout={() => void handleLogout()}
               onVehicleSwitched={(carModelName, supportedFuels) => {
                 const translatedCar = translateCarModel(carModelName, lang);
                 const fuelsText =
                   supportedFuels.length > 0
                     ? supportedFuels
-                        .map((code) =>
-                          code === 'metan'
-                            ? t.fuelMetan
-                            : code === 'propan'
-                              ? t.fuelPropan
-                              : code === 'ai92'
-                                ? t.fuelAi92
-                                : t.fuelAi95,
-                        )
+                        .map((code) => fuelShortLabel(code))
                         .join(' · ')
                     : t.carEvOnlyWarn;
                 setVehicleSwitchNotice(
@@ -1393,7 +1422,10 @@ export default function App() {
 
       {!adminOnly && (
         <FloatingVeltrixAi
-          visible={activeView !== 'assistant'}
+          visible={
+            !(activeView === 'fuel' && purchaseSubTab === 'services') &&
+            activeView !== 'profile'
+          }
           user={session.user}
           orders={mergedOrders}
           activeOrder={session.activeOrder}
@@ -1405,7 +1437,7 @@ export default function App() {
           geoPermission={geoPermission}
           gpsErrorCode={gpsErrorCode}
           onSelectStationFromAssistant={handleSelectStationFromAssistant}
-          onNavigateView={setActiveView}
+          onNavigateView={navigateAppView}
         />
       )}
 

@@ -1,4 +1,5 @@
 import {
+  ALL_FUEL_CODES,
   buildGoogleMapsDirectionsUrl,
   filterStationsByCity,
   formatCoordinates,
@@ -366,7 +367,9 @@ function fuelDisplayName(fuel: FuelCode, lang: AppLanguage): string {
   const b = TRANSLATIONS[lang];
   if (fuel === 'metan') return b.fuelMetan;
   if (fuel === 'propan') return b.fuelPropan;
+  if (fuel === 'ai80') return b.fuelAi80;
   if (fuel === 'ai92') return b.fuelAi92;
+  if (fuel === 'dt') return b.fuelDt;
   return b.fuelAi95;
 }
 
@@ -378,6 +381,8 @@ function fuelUnitLabel(fuel: FuelCode, lang: AppLanguage): string {
 function detectFuelMention(normalized: string): FuelCode | null {
   if (/метан|metan|cng|газ\b|gaz\b/i.test(normalized)) return 'metan';
   if (/пропан|propan|lpg/i.test(normalized)) return 'propan';
+  if (/дизел|дт\b|diesel|dizel|солярк/i.test(normalized)) return 'dt';
+  if (/80|аи-80|ai-80|ai80/i.test(normalized)) return 'ai80';
   if (/95|аи-95|ai-95|ai95/i.test(normalized)) return 'ai95';
   if (/92|аи-92|ai-92|ai92|бензин|benzin|petrol/i.test(normalized)) return 'ai92';
   return null;
@@ -395,7 +400,7 @@ function parseBudgetAmountUzs(query: string): number | null {
   const numMatches = compact.match(/\d{4,9}/g);
   if (numMatches && numMatches.length > 0) {
     for (const raw of numMatches) {
-      if (raw === '92' || raw === '95') continue;
+      if (raw === '80' || raw === '92' || raw === '95') continue;
       const val = Number(raw);
       if (Number.isFinite(val) && val >= 1000) return val;
     }
@@ -733,7 +738,7 @@ export function evaluateLocalAssistantQuery(
       );
     }
 
-    const otherFuels = (['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]).filter(
+    const otherFuels = ALL_FUEL_CODES.filter(
       (c) =>
         c !== targetFuel &&
         typeof refStation.prices[c] === 'number' &&
@@ -847,8 +852,10 @@ export function evaluateLocalAssistantQuery(
     const byFuel: Record<FuelCode, { amountUzs: number; volume: number; count: number }> = {
       metan: { amountUzs: 0, volume: 0, count: 0 },
       propan: { amountUzs: 0, volume: 0, count: 0 },
+      ai80: { amountUzs: 0, volume: 0, count: 0 },
       ai92: { amountUzs: 0, volume: 0, count: 0 },
       ai95: { amountUzs: 0, volume: 0, count: 0 },
+      dt: { amountUzs: 0, volume: 0, count: 0 },
     };
 
     for (const o of matching) {
@@ -859,9 +866,11 @@ export function evaluateLocalAssistantQuery(
       } else {
         totalLiters += vol;
       }
-      byFuel[o.fuelCode].amountUzs += o.amountUzs;
-      byFuel[o.fuelCode].volume += vol;
-      byFuel[o.fuelCode].count += 1;
+      if (byFuel[o.fuelCode]) {
+        byFuel[o.fuelCode].amountUzs += o.amountUzs;
+        byFuel[o.fuelCode].volume += vol;
+        byFuel[o.fuelCode].count += 1;
+      }
     }
 
     const lines = [
@@ -875,7 +884,7 @@ export function evaluateLocalAssistantQuery(
       copy.spendingBreakdownHeader,
     ];
 
-    (['metan', 'propan', 'ai92', 'ai95'] as FuelCode[]).forEach((code) => {
+    ALL_FUEL_CODES.forEach((code) => {
       const entry = byFuel[code];
       if (entry.count > 0) {
         const unit = fuelUnitLabel(code, input.lang);
